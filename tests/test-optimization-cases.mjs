@@ -1,0 +1,120 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {readFile} from "node:fs/promises";
+import {rebuild, vocabulary, grammar, loadBytecode} from "../language/bootstrap/node.mjs";
+
+const build = await rebuild();
+const example = await readFile(new URL("../examples/恒为一重审.feilong",import.meta.url),"utf8");
+const result = build.compiler.compile(example,true);
+const cases = result.casebook;
+const archive = "证据链统一归档";
+
+/** 直接驱动一个真实回调，返回已提交的状态和逐笔门禁计数。 */
+function stepEntry(vm, name) {
+  vm.begin(name,{});
+  while (vm.active) vm.step();
+}
+
+/** 用实际的阶段零生成变体编译器，以检验改写或签收点退件后的行为。 */
+function changed(before,after) {
+  assert.ok(build.source.includes(before));
+  const source = build.source.replace(before,after);
+  return FeilongSelf.create(FeilongKernel.prepare(Feilong.compile(source)),vocabulary,grammar);
+}
+
+test("未举证的同读常一在零处分叉，重审后后端真正收到带两次读取的常一指令", () => {
+  const rulings=cases.list("optimization").map(x=>cases.describe(x.id));
+  const refused=rulings.find(x=>x.detail.code==="opt.zero"), granted=rulings.find(x=>x.detail.code==="opt.nonzero");
+  assert.equal(granted.parent,refused.id);
+  assert.equal(refused.explanation,"基线在 x = 0 时触发除零，候选返回 1。『恒为一』的放量申请已退回。");
+  assert.equal(refused.detail.fixture.firstDifference,"异常");
+  assert.equal(refused.detail.fixture.input.x,"0");
+  assert.equal(refused.detail.fixture.left.error,"ArithmeticAuditError");
+  assert.equal(refused.detail.fixture.right.value,"1");
+  for (const trace of [refused.detail.fixture.left,refused.detail.fixture.right]) {
+    assert.deepEqual(trace.events,["registers.x","registers.x"]);
+    assert.equal(trace.gateReads,2);
+    assert.equal(trace.gateChecks,22);
+  }
+  assert.equal(granted.status,"已证实");
+  assert.equal(granted.handoff.from,"代码优化");
+  assert.equal(granted.handoff.to,"后端编码");
+  assert.ok(granted.handoff.revision > 0);
+  assert.equal(granted.detail.mechanical,true);
+  assert.deepEqual(granted.detail.conditions,["x != 0"]);
+  assert.ok(granted.detail.fixtures.some(x=>!x.applicable && x.firstDifference==="异常"));
+  const compiled = loadBytecode(result.artifact);
+  assert.ok(compiled.code.some(row=>row.expr?.op==="/"));
+  assert.ok(compiled.code.some(row=>row.expr?.op==="非零同读常一"));
+  const vm = new Feilong.VM(compiled);
+  stepEntry(vm,"初始化");
+  assert.equal(vm.audit.rollbacks,1);
+  stepEntry(vm,"心跳");
+  assert.equal(vm.output.已重审,1);
+  assert.equal(result.audit.dataChecks,result.audit.dataTransfers*11);
+});
+
+test("宿主单步更改非零断言后的值，已编码快路径仍走原除零异常", () => {
+  const vm=new Feilong.VM(result.program);
+  vm.begin("心跳",{});
+  vm.step(); vm.step();
+  vm.vars.set("x",0n);
+  assert.throws(()=>vm.step(),{code:"ArithmeticAuditError"});
+});
+
+test("可执行夹具相同而规则无法证明的候选保留原式", () => {
+  const alt=changed("门禁 尝试纯算术折叠\n","门禁 尝试纯算术折叠\n核验 优算 != 105 只能证明 继续原审\n不是 优算 而是 106 但不能据此定案 且不代表 甲界 且不能推出 乙界\n证据链转交 保留优化节点\n门禁 继续原审\n");
+  const source=["门禁 初始化","记录指纹 结果 而是 x + x",archive,"门禁 心跳",archive].join("\n");
+  const checked=alt.compile(source,true);
+  assert.equal(checked.program.code[0].expr.op,"+");
+  const c=checked.casebook.describe(checked.casebook.list("optimization")[0].id);
+  assert.equal(c.status,"待补证");
+  assert.equal(c.detail.samples,"样例一致");
+  assert.equal(c.detail.mechanical,false);
+});
+
+test("不合法常量候选的首次值分叉归档，基线仍可执行", () => {
+  const alt=changed("不是 优参 而是 常左 - 常右","不是 优参 而是 常右 - 常左");
+  const source=["门禁 初始化","记录指纹 值 而是 7 - 2",archive,"门禁 心跳",archive].join("\n");
+  const checked=alt.compile(source);
+  const c=checked.casebook.describe(checked.casebook.list("optimization")[0].id);
+  assert.equal(c.detail.fixture.firstDifference,"返回值");
+  assert.equal(c.detail.fixture.left.value,"5"); assert.equal(c.detail.fixture.right.value,"-5");
+  assert.equal(checked.program.code[0].expr.op,"-");
+});
+
+test("后端在签收前重写候选，即使等值重写也使裁定失效", () => {
+  const anchor="核验 [1190000 + 收案索] 只能证明 本案准予编码";
+  const altered=changed(anchor,"存证 [内读] 而是 [内读]\n"+anchor);
+  assert.throws(()=>altered.compile(example),{code:"StaleRulingError"});
+});
+
+test("后端直接绕过裁定读取未经放量的候选，归档时拒绝产物", () => {
+  const anchor="核验 [1190000 + 收案索] 只能证明 本案准予编码";
+  const altered=changed(anchor,"证据链转交 本案准予编码");
+  assert.throws(()=>altered.compile(example),{code:"StaleRulingError"});
+});
+
+test("序列化的常一指令仍须有相邻非零断言与原运算位点", () => {
+  const copy=structuredClone(result.artifact);
+  const index=copy.nodes.findIndex((op,i)=>op===108 && i+1<copy.nodes.length);
+  copy.nodes[index]=-5;
+  assert.throws(()=>loadBytecode(copy),{code:"StaleRulingError"});
+});
+
+test("随档裁定的签发部门、候选、原件与约束任一变更都须重新审", () => {
+  for (const change of [
+    file=>{delete file.nonzeroRulings;},
+    file=>{file.nonzeroRulings[0].id++;},
+    file=>{file.nonzeroRulings[0].issuer="语句解析";},
+    file=>{file.nonzeroRulings[0].receiver="标签链接";},
+    file=>{file.nonzeroRulings[0].baseline[8]++;},
+    file=>{file.nonzeroRulings[0].candidate[6]=108;},
+    file=>{file.nonzeroRulings[0].condition[6]=99;},
+    file=>{const at=file.nodes.indexOf(-5); file.nodes.splice(at,3,108,file.nodes[at+1]);}
+  ]) {
+    const file=structuredClone(result.artifact);
+    change(file);
+    assert.throws(()=>loadBytecode(file),{code:"StaleRulingError"});
+  }
+});

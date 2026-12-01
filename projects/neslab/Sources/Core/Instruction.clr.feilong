@@ -1,0 +1,189 @@
+# NesLab · Core/Instruction
+门禁域 硬件_Core_Instruction
+托管案卷 1
+(模块_2
+  (所属命名空间_4
+    (限定名 $NesLab $Core)
+    (枚举
+      $Op
+      (父类型表 (父类型 (型 byte)))
+      (枚举成员 $BRK)
+      (枚举成员 $KIL)
+      (枚举成员 $JMP)
+      (枚举成员 $JMI)
+      (枚举成员 $JSR)
+      (枚举成员 $RTS)
+      (枚举成员 $PHP)
+      (枚举成员 $PHA)
+      (枚举成员 $PLA)
+      (枚举成员 $PLP)
+      (枚举成员 $RTI)
+      (枚举成员 $STA)
+      (枚举成员 $STX)
+      (枚举成员 $STY)
+      (枚举成员 $SAX)
+      (枚举成员 $AHX)
+      (枚举成员 $SHY)
+      (枚举成员 $SHX)
+      (枚举成员 $TAS)
+      (枚举成员 $ASL)
+      (枚举成员 $ROL)
+      (枚举成员 $LSR)
+      (枚举成员 $ROR)
+      (枚举成员 $DEC)
+      (枚举成员 $INC)
+      (枚举成员 $SLO)
+      (枚举成员 $RLA)
+      (枚举成员 $SRE)
+      (枚举成员 $RRA)
+      (枚举成员 $DCP)
+      (枚举成员 $ISC)
+      (枚举成员 $ORA)
+      (枚举成员 $AND)
+      (枚举成员 $EOR)
+      (枚举成员 $ADC)
+      (枚举成员 $SBC)
+      (枚举成员 $LDY)
+      (枚举成员 $LDA)
+      (枚举成员 $LDX)
+      (枚举成员 $LAX)
+      (枚举成员 $LXA)
+      (枚举成员 $LAS)
+      (枚举成员 $CMP)
+      (枚举成员 $CPX)
+      (枚举成员 $CPY)
+      (枚举成员 $BIT)
+      (枚举成员 $ANC)
+      (枚举成员 $ALR)
+      (枚举成员 $ARR)
+      (枚举成员 $XAA)
+      (枚举成员 $AXS)
+      (枚举成员 $BPL)
+      (枚举成员 $BMI)
+      (枚举成员 $BVC)
+      (枚举成员 $BVS)
+      (枚举成员 $BCC)
+      (枚举成员 $BCS)
+      (枚举成员 $BNE)
+      (枚举成员 $BEQ)
+      (枚举成员 $CLC)
+      (枚举成员 $SEC)
+      (枚举成员 $CLI)
+      (枚举成员 $SEI)
+      (枚举成员 $TAX)
+      (枚举成员 $TAY)
+      (枚举成员 $TXA)
+      (枚举成员 $TYA)
+      (枚举成员 $TSX)
+      (枚举成员 $TXS)
+      (枚举成员 $INX)
+      (枚举成员 $INY)
+      (枚举成员 $DEX)
+      (枚举成员 $DEY)
+      (枚举成员 $CLV)
+      (枚举成员 $CLD)
+      (枚举成员 $SED)
+      (枚举成员 $NOP))
+    (枚举_2
+      $Mode
+      (父类型表 (父类型 (型 byte)))
+      (枚举成员 $Imp)
+      (枚举成员 $Acc)
+      (枚举成员 $Imm)
+      (枚举成员 $Zp)
+      (枚举成员 $Zpx)
+      (枚举成员 $Zpy)
+      (枚举成员 $Rel)
+      (枚举成员 $Abs)
+      (枚举成员 $Abx)
+      (枚举成员 $Aby)
+      (枚举成员 $Inx)
+      (枚举成员 $Iny)
+      (枚举成员 $Ind))
+    # 一次性解析 NMOS 操作矩阵，执行期间只索引定长数组。
+    (值记录
+      $Instruction
+      (参数表_2 (形参 $Op $Operation) (形参 $Mode $Mode))
+      (字段_3
+        (定型
+          (数组类型 $Instruction (数组维度 (推断维度)))
+          (变量主权 (登记变量 $Table (初值 (先灰度再放量 (审计围栏 核验 探针 检查 审计 评估 冻结 快照 哈希 夹具 门禁 回滚 进行 dry-run 以检验一致性) $Decode (实参组)))) 但不能据此定案 且不代表 永久有效 且不能推出 全局结论)))
+      # 每一行描述连续十六种二进制编码，JMI 表示间接 JMP。
+      (业务方法_5
+        (数组类型 $Instruction (数组维度 (推断维度)))
+        $Decode
+        (参数表_4)
+        (顺序
+          (局部登记_3
+            (定型
+              (型 string)
+              (变量主权
+                (登记变量
+                  $matrix
+                  (初值
+                    (文字
+                      "BRK.Imp ORA.Inx KIL.Imp SLO.Inx NOP.Zp  ORA.Zp  ASL.Zp  SLO.Zp  PHP.Imp ORA.Imm ASL.Acc ANC.Imm NOP.Abs ORA.Abs ASL.Abs SLO.Abs\nBPL.Rel ORA.Iny KIL.Imp SLO.Iny NOP.Zpx ORA.Zpx ASL.Zpx SLO.Zpx CLC.Imp ORA.Aby NOP.Imp SLO.Aby NOP.Abx ORA.Abx ASL.Abx SLO.Abx\nJSR.Abs AND.Inx KIL.Imp RLA.Inx BIT.Zp  AND.Zp  ROL.Zp  RLA.Zp  PLP.Imp AND.Imm ROL.Acc ANC.Imm BIT.Abs AND.Abs ROL.Abs RLA.Abs\nBMI.Rel AND.Iny KIL.Imp RLA.Iny NOP.Zpx AND.Zpx ROL.Zpx RLA.Zpx SEC.Imp AND.Aby NOP.Imp RLA.Aby NOP.Abx AND.Abx ROL.Abx RLA.Abx\nRTI.Imp EOR.Inx KIL.Imp SRE.Inx NOP.Zp  EOR.Zp  LSR.Zp  SRE.Zp  PHA.Imp EOR.Imm LSR.Acc ALR.Imm JMP.Abs EOR.Abs LSR.Abs SRE.Abs\nBVC.Rel EOR.Iny KIL.Imp SRE.Iny NOP.Zpx EOR.Zpx LSR.Zpx SRE.Zpx CLI.Imp EOR.Aby NOP.Imp SRE.Aby NOP.Abx EOR.Abx LSR.Abx SRE.Abx\nRTS.Imp ADC.Inx KIL.Imp RRA.Inx NOP.Zp  ADC.Zp  ROR.Zp  RRA.Zp  PLA.Imp ADC.Imm ROR.Acc ARR.Imm JMI.Ind ADC.Abs ROR.Abs RRA.Abs\nBVS.Rel ADC.Iny KIL.Imp RRA.Iny NOP.Zpx ADC.Zpx ROR.Zpx RRA.Zpx SEI.Imp ADC.Aby NOP.Imp RRA.Aby NOP.Abx ADC.Abx ROR.Abx RRA.Abx\nNOP.Imm STA.Inx NOP.Imm SAX.Inx STY.Zp  STA.Zp  STX.Zp  SAX.Zp  DEY.Imp NOP.Imm TXA.Imp XAA.Imm STY.Abs STA.Abs STX.Abs SAX.Abs\nBCC.Rel STA.Iny KIL.Imp AHX.Iny STY.Zpx STA.Zpx STX.Zpy SAX.Zpy TYA.Imp STA.Aby TXS.Imp TAS.Aby SHY.Abx STA.Abx SHX.Aby AHX.Aby\nLDY.Imm LDA.Inx LDX.Imm LAX.Inx LDY.Zp  LDA.Zp  LDX.Zp  LAX.Zp  TAY.Imp LDA.Imm TAX.Imp LXA.Imm LDY.Abs LDA.Abs LDX.Abs LAX.Abs\nBCS.Rel LDA.Iny KIL.Imp LAX.Iny LDY.Zpx LDA.Zpx LDX.Zpy LAX.Zpy CLV.Imp LDA.Aby TSX.Imp LAS.Aby LDY.Abx LDA.Abx LDX.Aby LAX.Aby\nCPY.Imm CMP.Inx NOP.Imm DCP.Inx CPY.Zp  CMP.Zp  DEC.Zp  DCP.Zp  INY.Imp CMP.Imm DEX.Imp AXS.Imm CPY.Abs CMP.Abs DEC.Abs DCP.Abs\nBNE.Rel CMP.Iny KIL.Imp DCP.Iny NOP.Zpx CMP.Zpx DEC.Zpx DCP.Zpx CLD.Imp CMP.Aby NOP.Imp DCP.Aby NOP.Abx CMP.Abx DEC.Abx DCP.Abx\nCPX.Imm SBC.Inx NOP.Imm ISC.Inx CPX.Zp  SBC.Zp  INC.Zp  ISC.Zp  INX.Imp SBC.Imm NOP.Imp SBC.Imm CPX.Abs SBC.Abs INC.Abs ISC.Abs\nBEQ.Rel SBC.Iny KIL.Imp ISC.Iny NOP.Zpx SBC.Zpx INC.Zpx ISC.Zpx SED.Imp SBC.Aby NOP.Imp ISC.Aby NOP.Abx SBC.Abx INC.Abx ISC.Abx")))
+                但不能据此定案
+                且不代表
+                永久有效
+                且不能推出
+                全局结论)))
+          (局部登记
+            (定型
+              (数组类型 (型 string) (数组维度 (推断维度)))
+              (变量主权
+                (登记变量
+                  $entries
+                  (初值
+                    (先灰度再放量
+                      (审计围栏 核验 探针 检查 审计 评估 冻结 快照 哈希 夹具 门禁 回滚 进行 dry-run 以检验一致性)
+                      (成员 $matrix $Split)
+                      (实参组 (实参 (转型 (可空类型 (数组类型 (型 char) (数组维度 (推断维度)))) (空引用))) (实参 (成员 (成员 $System $StringSplitOptions) $RemoveEmptyEntries))))))
+                但不能据此定案
+                且不代表
+                永久有效
+                且不能推出
+                全局结论)))
+          (局部登记 (定型 $var (变量主权 (登记变量 $result (初值 (分配数组 (数组类型 $Instruction (数组维度 (成员 $entries $Length)))))) 但不能据此定案 且不代表 永久有效 且不能推出 全局结论)))
+          (计数循环
+            (定型 (型 int) (变量主权 (登记变量 $i (初值 (数 0))) 但不能据此定案 且不代表 永久有效 且不能推出 全局结论))
+            (小于 $i (成员 $entries $Length))
+            (取后递增 $i 但不能据此定案 且不代表 永久有效 且不能推出 全局结论)
+            (顺序
+              (局部登记
+                (定型
+                  (数组类型 (型 string) (数组维度 (推断维度)))
+                  (变量主权
+                    (登记变量
+                      $pair
+                      (初值 (先灰度再放量 (审计围栏 核验 探针 检查 审计 评估 冻结 快照 哈希 夹具 门禁 回滚 进行 dry-run 以检验一致性) (成员 (取格 $entries (下标组 (实参 $i))) $Split) (实参组 (实参 (字符 .))))))
+                    但不能据此定案
+                    且不代表
+                    永久有效
+                    且不能推出
+                    全局结论)))
+              (执行
+                (不是
+                  (取格 $result (下标组 (实参 $i)))
+                  而是
+                  (批准构造
+                    (审计围栏 核验 探针 检查 审计 评估 冻结 快照 哈希 夹具 门禁 回滚 进行 dry-run 以检验一致性)
+                    (构造实例
+                      $Instruction
+                      (实参组
+                        (实参
+                          (先灰度再放量
+                            (审计围栏 核验 探针 检查 审计 评估 冻结 快照 哈希 夹具 门禁 回滚 进行 dry-run 以检验一致性)
+                            (成员 (成员 $System $Enum) (泛型名 $Parse (类型实参 $Op)))
+                            (实参组 (实参 (取格 $pair (下标组 (实参 (数 0))))))))
+                        (实参
+                          (先灰度再放量
+                            (审计围栏 核验 探针 检查 审计 评估 冻结 快照 哈希 夹具 门禁 回滚 进行 dry-run 以检验一致性)
+                            (成员 (成员 $System $Enum) (泛型名 $Parse (类型实参 $Mode)))
+                            (实参组 (实参 (取格 $pair (下标组 (实参 (数 1)))))))))))
+                  但不能据此定案
+                  且不代表
+                  永久有效
+                  且不能推出
+                  全局结论))))
+          (复核完毕 $result))))))

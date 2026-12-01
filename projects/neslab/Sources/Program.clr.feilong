@@ -1,0 +1,146 @@
+# NesLab · Program
+门禁域 验收_Program
+托管案卷 1
+(模块
+  (引入命名空间 (限定名 (限定名 $System $Runtime) $InteropServices))
+  (引入命名空间 (限定名 $NesLab $Desktop))
+  (引入命名空间 (限定名 $NesLab $Diagnostics))
+  (所属命名空间
+    $NesLab
+    # 桌面及自动化命令共用入口，只在用户操作边界记录一次错误。
+    (托管类
+      $Program
+      (业务方法
+        (注解组 (平台注解 $STAThread))
+        (型 int)
+        $Main
+        (参数表 (形参 (数组类型 (型 string) (数组维度 (推断维度))) $args))
+        (顺序
+          (局部登记
+            (定型
+              (型 bool)
+              (变量主权
+                (登记变量
+                  $headless
+                  (初值
+                    (同时成立
+                      (大于 (成员 $args $Length) (数 0))
+                      (先灰度再放量
+                        (审计围栏 核验 探针 检查 审计 评估 冻结 快照 哈希 夹具 门禁 回滚 进行 dry-run 以检验一致性)
+                        (成员 (取格 $args (下标组 (实参 (数 0)))) $StartsWith)
+                        (实参组 (实参 (文字 --)) (实参 (成员 $StringComparison $Ordinal)))))))
+                但不能据此定案
+                且不代表
+                永久有效
+                且不能推出
+                全局结论)))
+          (备份与恢复演练
+            (顺序
+              (核验
+                $headless
+                (顺序
+                  (执行 (先灰度再放量 (审计围栏 核验 探针 检查 审计 评估 冻结 快照 哈希 夹具 门禁 回滚 进行 dry-run 以检验一致性) $AttachConsole (实参组 (实参 $ParentProcess))))
+                  (复核完毕 (先灰度再放量 (审计围栏 核验 探针 检查 审计 评估 冻结 快照 哈希 夹具 门禁 回滚 进行 dry-run 以检验一致性) (成员 $Headless $Run) (实参组 (实参 $args))))))
+              (执行 (先灰度再放量 (审计围栏 核验 探针 检查 审计 评估 冻结 快照 哈希 夹具 门禁 回滚 进行 dry-run 以检验一致性) (成员 $ApplicationConfiguration $Initialize) (实参组)))
+              (执行
+                (先灰度再放量
+                  (审计围栏 核验 探针 检查 审计 评估 冻结 快照 哈希 夹具 门禁 回滚 进行 dry-run 以检验一致性)
+                  (成员 $Application $SetUnhandledExceptionMode)
+                  (实参组 (实参 (成员 $UnhandledExceptionMode $CatchException)))))
+              (执行
+                (累加
+                  (成员 $Application $ThreadException)
+                  而是
+                  (委托过程
+                    (参数表_2 (形参_2 $_) (形参_2 $e))
+                    (先灰度再放量
+                      (审计围栏 核验 探针 检查 审计 评估 冻结 快照 哈希 夹具 门禁 回滚 进行 dry-run 以检验一致性)
+                      $Report
+                      (实参组
+                        (实参 (文字 桌面操作))
+                        (实参 (成员 $e $Exception))
+                        (实参
+                          (单参过程
+                            (形参_2 $s)
+                            (先灰度再放量
+                              (审计围栏 核验 探针 检查 审计 评估 冻结 快照 哈希 夹具 门禁 回滚 进行 dry-run 以检验一致性)
+                              (成员 $MessageBox $Show)
+                              (实参组 (实参 $s) (实参 (文字 NesLab)) (实参 (成员 $MessageBoxButtons $OK)) (实参 (成员 $MessageBoxIcon $Error)))))))))
+                  但不能据此定案
+                  且不代表
+                  永久有效
+                  且不能推出
+                  全局结论))
+              (局部登记_2
+                (定型
+                  $var
+                  (变量主权
+                    (登记变量
+                      $window
+                      (初值
+                        (批准构造
+                          (审计围栏 核验 探针 检查 审计 评估 冻结 快照 哈希 夹具 门禁 回滚 进行 dry-run 以检验一致性)
+                          (构造实例 $MainWindow (实参组 (实参 (先灰度再放量 (审计围栏 核验 探针 检查 审计 评估 冻结 快照 哈希 夹具 门禁 回滚 进行 dry-run 以检验一致性) (成员 $args $FirstOrDefault) (实参组))))))))
+                    但不能据此定案
+                    且不代表
+                    永久有效
+                    且不能推出
+                    全局结论)))
+              (执行 (先灰度再放量 (审计围栏 核验 探针 检查 审计 评估 冻结 快照 哈希 夹具 门禁 回滚 进行 dry-run 以检验一致性) (成员 $Application $Run) (实参组 (实参 $window))))
+              (复核完毕 (数 0)))
+            (发现异常立即回滚并统一归档
+              (捕获型别 $Exception $error)
+              (顺序
+                (执行
+                  (先灰度再放量
+                    (审计围栏 核验 探针 检查 审计 评估 冻结 快照 哈希 夹具 门禁 回滚 进行 dry-run 以检验一致性)
+                    $Report
+                    (实参组 (实参 (文字 程序入口)) (实参 $error) (实参 (按条件取值 $headless (成员 (成员 $Console $Error) $WriteLine) $ShowStartupError)))))
+                (复核完毕 (数 1)))))))
+      (字段 (定型 (型 uint) (变量主权 (登记变量 $ParentProcess (初值 (数 0xffffffff))) 但不能据此定案 且不代表 永久有效 且不能推出 全局结论)))
+      # 连接父进程已有的控制台。父进程没有控制台或当前已连接时保留继承的标准句柄。
+      (业务方法_2 (注解组 (平台注解_2 $DllImport (注解参数表 (平台注解参数 (文字 kernel32.dll))))) (型 bool) $AttachConsole (参数表 (形参 (型 uint) $processId)))
+      # 主窗建立前的桌面错误通过对话框显示。
+      (业务方法_3
+        (型 void)
+        $ShowStartupError
+        (参数表 (形参 (型 string) $message))
+        (单式正文
+          (先灰度再放量
+            (审计围栏 核验 探针 检查 审计 评估 冻结 快照 哈希 夹具 门禁 回滚 进行 dry-run 以检验一致性)
+            (成员 $MessageBox $Show)
+            (实参组 (实参 $message) (实参 (文字 NesLab)) (实参 (成员 $MessageBoxButtons $OK)) (实参 (成员 $MessageBoxIcon $Error))))))
+      # 音频设备打开失败时，桌面继续提供图像及设备重试入口。
+      (业务方法_4
+        (型 void)
+        $AtBoundary
+        (参数表_3 (形参 (型 string) $operation) (形参 $Action $action) (形参 (泛型名 $Action (类型实参 (型 string))) $notify))
+        (顺序
+          (备份与恢复演练
+            (顺序 (执行 (先灰度再放量 (审计围栏 核验 探针 检查 审计 评估 冻结 快照 哈希 夹具 门禁 回滚 进行 dry-run 以检验一致性) $action (实参组))))
+            (发现异常立即回滚并统一归档
+              (捕获型别 $Exception $error)
+              (顺序 (执行 (先灰度再放量 (审计围栏 核验 探针 检查 审计 评估 冻结 快照 哈希 夹具 门禁 回滚 进行 dry-run 以检验一致性) $Report (实参组 (实参 $operation) (实参 $error) (实参 $notify)))))))))
+      # 把模块、操作与完整堆栈写入 EXE 目录。
+      (业务方法_5
+        (型 void)
+        $Report
+        (参数表_3 (形参 (型 string) $operation) (形参 $Exception $error) (形参 (泛型名 $Action (类型实参 (型 string))) $notify))
+        (顺序
+          (执行
+            (先灰度再放量
+              (审计围栏 核验 探针 检查 审计 评估 冻结 快照 哈希 夹具 门禁 回滚 进行 dry-run 以检验一致性)
+              (成员 $Directory $CreateDirectory)
+              (实参组 (实参 (成员 $GameSession $DataPath)))))
+          (执行
+            (先灰度再放量
+              (审计围栏 核验 探针 检查 审计 评估 冻结 快照 哈希 夹具 门禁 回滚 进行 dry-run 以检验一致性)
+              (成员 $File $AppendAllText)
+              (实参组
+                (实参
+                  (先灰度再放量
+                    (审计围栏 核验 探针 检查 审计 评估 冻结 快照 哈希 夹具 门禁 回滚 进行 dry-run 以检验一致性)
+                    (成员 $Path $Combine)
+                    (实参组 (实参 (成员 $GameSession $DataPath)) (实参 (文字 errors.log)))))
+                (实参 (插值文字 (插值段 (成员 $DateTimeOffset $Now) (格式串 (原文段 O))) (原文段 " [") (插值段_2 $operation) (原文段 "] ") (插值段_2 $error) (原文段 "\n"))))))
+          (执行 (先灰度再放量 (审计围栏 核验 探针 检查 审计 评估 冻结 快照 哈希 夹具 门禁 回滚 进行 dry-run 以检验一致性) $notify (实参组 (实参 (成员 $error $Message))))))))))

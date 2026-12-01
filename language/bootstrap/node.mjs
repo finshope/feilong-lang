@@ -1,0 +1,101 @@
+// Node 引导和离线编译入口。正常编译只读阶段一镜像；显式重建才启动参考前端。
+import {readFile} from "node:fs/promises";
+import assert from "node:assert/strict";
+import "../engine.js";
+import "./kernel.js";
+import "./grammar-table.js";
+import "./compiler.js";
+
+// 构建清单固定物理边界；各分段不可通过删除声明或重复同一域名并入调度器。
+const units = [
+  ["driver.feilong", "编译调度"], ["lex.feilong", "词法扫描"], ["statements.feilong", "语句解析"],
+  ["expr.feilong", "表达式解析"], ["semantic.feilong", "语义核验"], ["optimize.feilong", "代码优化"],
+  ["link.feilong", "标签链接"], ["emit.feilong", "后端编码"]
+];
+/** 固定路径源码统一 LF，使 Windows 与其他平台构建出的偏移和镜像一致。 */
+async function read(name) {
+  return (await readFile(new URL(name, import.meta.url), "utf8")).replaceAll("\r\n", "\n");
+}
+export const vocabulary = JSON.parse(await read("tokens.json"));
+export const grammar = JSON.parse(await read("grammar.json"));
+
+/** 核对每个物理文件的所属域，然后拼接；词法、语法和域间的控制边仍由编译器验证。 */
+export function joinCompilerUnits(sections) {
+  assert.equal(sections.length, units.length, "编译器源段清单不完整");
+  const declarationsAtTop = [];
+  const bodies = [];
+  for (const [i, [name, domain]] of units.entries()) {
+    const terms = FeilongWords.profile(sections[i],vocabulary);
+    const physical = sections[i].split(/\r\n?|\n/);
+    for (const line of terms.headers.keys()) {
+      declarationsAtTop.push(physical[line-1]);
+      physical[line-1] = "";
+    }
+    const body = physical.join("\n").trimEnd();
+    bodies.push(body);
+    const lines = body.split("\n").map(line => line.split("#",1)[0].trim()).filter(Boolean);
+    const isDomain = line => terms.canonical(line.split(/[ \t]+/,1)[0]) === "门禁域";
+    const first = (lines[0] || "").split(/[ \t]+/);
+    if (lines.filter(isDomain).length !== 1 || !isDomain(lines[0] || "") || first.length !== 2 || first[1] !== domain) {
+      throw new Error(name + " 须独占「" + domain + "」域，并在首条语句前声明。");
+    }
+  }
+  const merged = [...declarationsAtTop,bodies.join("\n\n")].join("\n")+"\n";
+  if (declarationsAtTop.length) FeilongWords.profile(merged,vocabulary);
+  return merged;
+}
+
+/** 返回可直接送入原始或自举编译器的完整肥龙语案卷。 */
+export async function compilerSource() {
+  return joinCompilerUnits(await Promise.all(units.map(([name]) => read(name))));
+}
+
+/** 从开发构建目录装载本地自举镜像；通过 node tools/sync.mjs --compiler-only 可从源码重建。 */
+export async function loadCompiler() {
+  const image = JSON.parse(await read("../../build/compiler-image.json"));
+  return FeilongSelf.create(FeilongKernel.fromImage(image), vocabulary, grammar);
+}
+
+/** 阶段零构建种子，种子编译自身，再由阶段一重复编译。完整比较镜像和两份客体字节码。 */
+export async function rebuild() {
+  const source = await compilerSource();
+  const stage0 = FeilongSelf.create(FeilongKernel.prepare(Feilong.compile(source)), vocabulary, grammar);
+  const first = stage0.compile(source, true);
+  const image = FeilongKernel.image(first.program);
+  const compiler = FeilongSelf.create(FeilongKernel.fromImage(image), vocabulary, grammar);
+  const second = compiler.compile(source, true);
+  for (const result of [first, second]) {
+    const audit = result.audit;
+    assert.equal(audit.gateChecks, 11 * audit.calls, "存在未走完十一道门禁的调用");
+    assert.equal(audit.dryRuns, audit.calls, "调用数与 dry-run 回执不符");
+    assert.equal(audit.localChecks, 11 * (audit.transfers + audit.fallthroughs), "转交缺少逐次门禁");
+    assert.equal(audit.localDryRuns, audit.transfers + audit.fallthroughs, "转交缺少 dry-run");
+    assert.equal(audit.returnTransfers, audit.calls, "编译器返回数与调用数不符");
+    assert.equal(audit.returnChecks, 11 * audit.returnTransfers, "返回缺少逐次门禁");
+    assert.equal(audit.dataChecks, 11 * audit.dataTransfers, "数据缺少逐次门禁");
+    assert.ok(audit.dataTransfers > 0, "缺少编译数据签收");
+    for (const [, domain] of units.slice(1)) {
+      assert.ok(audit.byDomain[domain] > 0, "自编译没有通过围栏进入「" + domain + "」");
+    }
+    assert.ok(audit.localReviews > 0 && audit.transfers >= audit.localReviews, "缺少局部转交的实审记录");
+  }
+  assert.deepStrictEqual(second.artifact, first.artifact, "两代编译器的 FLBC/2 文件不同");
+  assert.deepStrictEqual(FeilongKernel.image(second.program), image, "自举未达到固定点");
+  return {source, image, compiler};
+}
+
+/** 将本地编译器发出的可执行指令文件交给 VM；加载路径不重新扫描源码。 */
+export function loadBytecode(artifact) {
+  const {format, source, tokens, nodes, rows} = artifact;
+  if (!["FLBC/1", "FLBC/2"].includes(format) || typeof source !== "string" || source.length > Feilong.limits.source) {
+    throw new Error("不支持的 FLBC 文件版本或源码尺寸。");
+  }
+  const nodeWidth = format === "FLBC/1" ? 3 : 1;
+  for (const [data, width, max] of [[tokens,4,67585],[nodes,nodeWidth,196608 / nodeWidth],[rows,40,2048]]) {
+    if (!Array.isArray(data) || data.length % width || data.length > width * max ||
+        !data.every(value => Number.isInteger(value) && Math.abs(value) <= 0x7fffffff)) {
+      throw new Error("FLBC 指令段的尺寸或整数无效。");
+    }
+  }
+  return FeilongSelf.readProgram(source, tokens, nodes, rows, vocabulary, true, format === "FLBC/2",artifact.nonzeroRulings);
+}

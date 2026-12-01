@@ -1,0 +1,34 @@
+# 本机开发构建、依赖缓存、运行数据与编辑器配置。
+/build/
+**/bin/
+**/obj/
+**/Data/
+**/node_modules/
+**/.vs/
+**/.vscode/
+**/.idea/
+*.user
+*.suo
+*.log
+.DS_Store
+Thumbs.db
+
+# 字节码、可执行件、游戏介质、截图与发布包均可在本地生成或自行提供。
+*.flbc
+*.exe
+*.dll
+*.pdb
+*.bin
+*.ico
+*.png
+*.jpg
+*.wav
+*.nes
+*.fds
+*.rom
+*.sav
+*.zip
+*.7z
+*.nupkg
+*.runtimeconfig.json
+*.deps.json

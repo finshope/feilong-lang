@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#141817">
+  <title>肥龙贪吃蛇 3.0 · 有限许可审计站</title>
+  <link rel="icon" href="{{DRAGON}}" type="image/svg+xml">
+  <style>{{STYLE}}</style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="bar-content">
+      <a href="#game" class="brand" aria-label="肥龙语游戏终端">
+        <span class="brand-mark"><img src="{{DRAGON}}" alt=""></span>
+        <strong>肥龙语</strong><span class="brand-en">FeilongLang</span>
+      </a>
+      <div class="bar-links">
+        <span class="local"><i class="lamp"></i> 离线运行台</span>
+        <button id="open-paper" class="doc-link">零信任规范 <span aria-hidden="true">↗</span></button>
+      </div>
+    </div>
+  </header>
+  <main class="workspace">
+    <div class="hero">
+      <div>
+        <div class="eyebrow"><i></i> FEILONG ARCADE / ZERO TRUST</div>
+        <h1>肥龙贪吃蛇 <span class="version">3.0</span></h1>
+        <p>方向键或 WASD 转向，空格开始或暂停。每颗龙珠 10 分，审查级别随得分上升。</p>
+      </div>
+      <div class="hero-illustration" aria-hidden="true">
+        <span class="hero-grid"></span><img src="{{DRAGON}}" alt=""><i class="spark s1"></i><i class="spark s2"></i><i class="spark s3"></i>
+      </div>
+    </div>
+    <div class="workbench">
+      <aside class="inspector audit-panel" aria-labelledby="audit-title">
+        <div class="inspector-head"><span class="term-glyph" aria-hidden="true">◎</span><h2 id="audit-title">门禁监视器</h2></div>
+        <section class="audit-section">
+          <h3>门禁通过率</h3><output id="pass-rate">—</output>
+          <progress id="gate-meter" max="100" value="0" aria-label="门禁通过率"></progress>
+          <div id="gate-count" class="mono">等待核验</div>
+        </section>
+        <section class="audit-section armor">
+          <h3>当前累计已叠甲</h3><div><output id="layers">0</output> 有效层</div>
+          <p class="armor-count">宣读 <b id="read-layers">0</b> 层 · 近义赘述 <b id="redundant-layers">0</b> 层</p>
+          <div id="layer-graph" role="img" aria-label="最近 24 次回调新增叠甲层数"></div>
+          <small>最近 24 拍 · 新增层数</small>
+        </section>
+        <dl class="audit-facts">
+          <dt>最近门禁</dt><dd id="gate-stage">—</dd>
+          <dt>快照哈希</dt><dd id="hash">—</dd>
+          <dt>事务回滚</dt><dd id="rollbacks">0</dd>
+          <dt>累计转述</dt><dd id="total-copies">0 份</dd>
+          <dt>已选跳转 / 不同边</dt><dd id="local-transfers">0 / 0</dd>
+        </dl>
+        <section class="audit-section log-section"><h3>审计记录</h3><ol id="events" aria-label="最近六条审计事件"></ol></section>
+      </aside>
+      <section class="console" id="game" aria-labelledby="game-title">
+        <div class="faceplate">
+          <div class="machine-title"><span class="chip-icon" aria-hidden="true"></span><h2 id="game-title">游戏终端</h2></div>
+          <div class="vents" aria-hidden="true"></div>
+          <span id="tier" class="shell-model">基础核验</span>
+        </div>
+        <div class="display-case">
+          <div class="scorebar">
+            <div class="score-item"><span>当前分数</span><b id="score">0</b></div>
+            <div class="score-item record"><span>最高纪录</span><b id="best">0</b></div>
+            <div class="state-pill"><i class="lamp"></i><span id="state">待机</span></div>
+          </div>
+          <div class="screen">
+            <canvas id="board" width="720" height="576" tabindex="0" aria-label="贪吃蛇棋盘，使用方向键或 WASD 移动">此浏览器需要支持 Canvas 才能显示棋盘。</canvas>
+            <div id="overlay" class="overlay" role="status">等待启动</div>
+          </div>
+        </div>
+        <div class="joystick-panel">
+          <div class="action-keys">
+            <button type="button" class="start-key" id="play">开始游戏</button>
+            <button type="button" class="reset-key" id="restart">重新开始</button>
+          </div>
+          <div class="dpad" role="group" aria-label="转向">
+            <button type="button" data-key="1" aria-label="向上">▲</button>
+            <button type="button" data-key="4" aria-label="向左">◀</button>
+            <i aria-hidden="true"></i>
+            <button type="button" data-key="2" aria-label="向右">▶</button>
+            <button type="button" data-key="3" aria-label="向下">▼</button>
+          </div>
+        </div>
+        <div class="console-foot"><span class="legend"><i></i> 龙头<i></i> 龙珠</span><span>20 × 16 GRID</span></div>
+      </section>
+      <section class="inspector" id="runtime" aria-labelledby="debug-title">
+        <div class="inspector-head">
+          <span class="term-glyph" aria-hidden="true">&gt;_</span>
+          <h2 id="debug-title">执行监视器</h2><span class="mono upper">DEBUGGER</span>
+        </div>
+        <div class="inspector-tabs">
+          <input class="tab-radio" id="tab-source" name="inspect-tab" type="radio" checked><label for="tab-source">源程序</label>
+          <input class="tab-radio" id="tab-vars" name="inspect-tab" type="radio"><label for="tab-vars">寄存器</label>
+          <input class="tab-radio" id="tab-docket" name="inspect-tab" type="radio"><label for="tab-docket">许可卷宗</label>
+          <input class="tab-radio" id="tab-cases" name="inspect-tab" type="radio"><label for="tab-cases">案卷追问</label>
+          <div class="source-pane tab-pane">
+            <div class="filebar">
+              <span class="filename"><i class="file-glyph" aria-hidden="true"></i><span id="source-path">snake.feilong</span></span>
+              <select id="example" aria-label="载入内置调试样例"><option value="">调试样例…</option>{{EXAMPLE_OPTIONS}}</select>
+              <label class="file-picker" title="导入本地肥龙语源码">载入文件<input id="import-source" type="file" accept=".feilong,.txt"></label>
+            </div>
+            <div class="editor">
+              <pre class="gutter" id="gutter" aria-hidden="true"></pre>
+              <div class="editor-code">
+                <pre id="source-color" aria-hidden="true"></pre>
+                <textarea id="source" aria-label="肥龙语源码编辑器" maxlength="65536" spellcheck="false" wrap="off" autocapitalize="off" autocomplete="off"></textarea>
+              </div>
+            </div>
+            <div class="source-tools"><button type="button" id="compile">编译并载入</button><button type="button" id="rewrite-words">随机换词</button><button type="button" id="undo-rewrite" hidden>撤销换词</button><button type="button" id="debug-init">断在初始化</button><button type="button" id="export-code">导出字节码</button><button type="button" id="restore">恢复原版源码</button></div>
+            <div class="compiler-info"><p id="compiler-stats" class="compiler-stats" aria-live="polite">自举编译器待命</p><button type="button" id="inspect-compiler">编译自身</button></div>
+            <details class="compile-ledger" id="compile-ledger">
+              <summary id="compiler-audit">等待编译回执</summary>
+              <table aria-label="本次编译的逐类审查回执"><thead><tr><th>交接类别</th><th>笔数</th><th>通过门禁</th></tr></thead><tbody id="compile-ledger-rows"></tbody></table>
+              <p id="compile-domain-calls"></p><p id="compile-ledger-notes"></p>
+            </details>
+          </div>
+          <div class="vars-pane tab-pane">
+            <div class="filebar"><span class="filename">变量快照</span><span class="mono upper">REGISTERS</span></div>
+            <pre id="vars" tabindex="0" aria-label="寄存器及当前值"></pre>
+            <div class="stack-box"><h3>调用栈 · 栈顶优先</h3><pre id="stack" tabindex="0">空栈</pre></div>
+          </div>
+          <div class="docket-pane tab-pane">
+            <div class="filebar"><strong id="permit-name">尚未签发</strong><span id="permit-status"></span></div>
+            <dl class="docket-facts">
+              <dt>许可范围</dt><dd id="permit-scope">—</dd>
+              <dt>签发凭据</dt><dd id="permit-baseline">—</dd>
+              <dt>明确保留</dt><dd id="permit-fact">—</dd>
+              <dt>撤回对象</dt><dd id="permit-withdrawn">—</dd>
+            </dl>
+            <div class="docket-text"><h3>须随票转述的异议全文</h3><p id="permit-objection">—</p></div>
+            <div class="docket-text"><h3>证据与待查范围</h3><p id="evidence-report">—</p></div>
+          </div>
+          <div class="cases-pane tab-pane">
+            <div class="case-picker">
+              <label for="case-kind">查询事项</label>
+              <select id="case-kind">
+                <option value="nmi" data-example="NMI逐拍举证.feilong">为什么 CPU 这拍没锁存 NMI？</option>
+                <option value="optimization" data-example="恒为一重审.feilong">为什么优化器没放量？</option>
+                <option value="transaction" data-example="公报回滚.feilong">事务回滚和宿主交付各发生了什么？</option>
+              </select>
+              <label for="case-id">本次运行的回执</label>
+              <select id="case-id" disabled></select>
+              <div class="case-actions"><button type="button" id="case-open" disabled>展开选中回执</button>
+                <button type="button" id="case-example">载入对应样例</button></div>
+            </div>
+            <p class="case-note" id="case-count" role="status">等待案卷</p>
+            <section class="case-detail" id="case-detail" aria-label="回执详情" hidden>
+              <h3 id="case-verdict"></h3><p id="case-explanation"></p>
+              <dl class="docket-facts" id="case-facts"></dl>
+              <button type="button" id="case-parent" hidden>追溯关联回执</button>
+              <div class="case-actions" id="case-children"></div>
+            </section>
+          </div>
+        </div>
+        <div class="trace">
+          <div class="section-head"><h3><i class="pulse" aria-hidden="true">⌁</i> 安全心跳</h3><span class="mono upper">120 MS</span></div>
+          <dl class="metrics">
+            <div><dt>心跳帧</dt><dd id="frame">0</dd></div><div><dt>帧步数</dt><dd id="steps">0</dd></div><div><dt>指令 PC</dt><dd id="pc">—</dd></div><div><dt>源码行</dt><dd id="line">—</dd></div>
+          </dl>
+          <pre id="active-line" tabindex="0" aria-label="当前执行位置">等待入口</pre>
+          <div class="vm-keys"><button type="button" id="freeze">冻结心跳</button><button type="button" id="step">单步指令</button><button type="button" id="next-frame">推进一帧</button></div>
+          <button id="cut-pulse" type="button">试验：切断安全心跳</button>
+        </div>
+        <div class="evidence"><h3>证据链</h3><pre id="diagnostic" role="status">正在加载运行台…</pre></div>
+      </section>
+    </div>
+    <footer class="footline">
+      <span><b>显存快照</b><span>长度 <em id="length">—</em></span><span>食物 <em id="food">—</em></span><span>方向 <em id="direction">—</em></span></span>
+      <span class="mono">FEILONG LANG / LOCAL CONSOLE</span>
+    </footer>
+  </main>
+  <dialog id="incident" aria-labelledby="incident-title">
+    <div class="incident-mark" aria-hidden="true">!</div><h2 id="incident-title" tabindex="-1"></h2>
+    <p id="incident-copy"></p><p id="incident-detail" class="mono"></p>
+    <button id="incident-action" type="button"></button>
+    <button id="edit-after-freeze" type="button" hidden>保留冻结并编辑源码</button>
+  </dialog>
+  <dialog id="paper" aria-label="肥龙语地狱级零信任规范"><button id="close-paper">返回运行台</button><article>{{PAPER}}</article></dialog>
+  <script id="vm-source" type="text/plain">{{WORKER}}</script>
+  <script id="guest-source" type="application/json">{{GUEST}}</script>
+  <script id="examples-source" type="application/json">{{EXAMPLES}}</script>
+  <script id="compiler-source" type="application/json">{{COMPILER_SOURCE}}</script>
+  <script>{{RENDER}}</script>
+  <script>{{MONITOR}}</script>
+  <script>{{APP}}</script>
+</body>
+</html>

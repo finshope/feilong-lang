@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType><TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable>
+    <Optimize>true</Optimize><AssemblyName>NesLab</AssemblyName><RootNamespace>NesLab</RootNamespace>
+    <ApplicationIcon>obj/feilong/NesLab.ico</ApplicationIcon><ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <!-- 桌面图标由文本绘制，生成的 ICO 仅位于本机中间目录。 -->
+  <Target Name="DrawNesLabIcon" BeforeTargets="PrepareForBuild" Inputs="$(MSBuildProjectDirectory)/Tools/draw-icon.mjs" Outputs="$(ApplicationIcon)">
+    <Exec Command="node &quot;$(MSBuildProjectDirectory)/Tools/draw-icon.mjs&quot;" />
+  </Target>
+  <!-- 入口只编译肥龙语生成的开发中间件和平台审计宿主。参考项目及其程序集不在依赖图中。 -->
+  <Target Name="FeilongCompile" BeforeTargets="CoreCompile">
+    <Exec Command="node &quot;$(MSBuildProjectDirectory)/build.mjs&quot;" UseUtf8Encoding="Always" StdOutEncoding="utf-8" StdErrEncoding="utf-8"/>
+    <ItemGroup>
+      <Compile Include="$(MSBuildProjectDirectory)/obj/feilong/woven/**/*.cs"/>
+      <Compile Include="$(MSBuildProjectDirectory)/Compiler/NativeAudit.cs"/>
+    </ItemGroup>
+  </Target>
+</Project>

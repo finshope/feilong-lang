@@ -1,0 +1,277 @@
+// 分别以两版程序集运行同一份外部测量。普通读写、音频回调和状态序列化都来自实际机器入口。
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Drawing.Imaging;
+
+static class ReplayOracle
+{
+    /// <summary>对原始像素、单精度样本或模拟器真实存档计算稳定指纹。</summary>
+    private static string Hash(ReadOnlySpan<byte> data) => Convert.ToHexString(SHA256.HashData(data));
+
+    /// <summary>逐周期驱动音频寄存器、DMA、静音和快照，在每种硬件边沿核对延迟同步的结果。</summary>
+    private static string SoundEdges(Type type)
+    {
+        var device = Activator.CreateInstance(type)!;
+        var tick = type.GetMethod("Tick")!.CreateDelegate<Action<float>>(device);
+        var write = type.GetMethod("Write")!.CreateDelegate<Action<ushort, byte>>(device);
+        var status = type.GetMethod("ReadStatus")!.CreateDelegate<Func<byte>>(device);
+        var irq = type.GetProperty("IrqLine")!.GetMethod!.CreateDelegate<Func<bool>>(device);
+        var request = type.GetProperty("DmcRequest")!.GetMethod!.CreateDelegate<Func<bool>>(device);
+        var supply = type.GetMethod("SupplyDmc")!.CreateDelegate<Action<byte>>(device);
+        var mute = type.GetMethod("SetMuted")!.CreateDelegate<Action<int, bool>>(device);
+        var save = type.GetMethod("Save")!.CreateDelegate<Action<BinaryWriter>>(device);
+        var load = type.GetMethod("Load")!.CreateDelegate<Action<BinaryReader>>(device);
+        var random = new Random(6502);
+        using var events = new MemoryStream();
+        using var trace = new BinaryWriter(events);
+        type.GetProperty("SampleReady")!.SetValue(device, (Action<float>)trace.Write);
+        write(0x4015, 31);
+        for (int cycle = 0; cycle < 160_001; cycle++)
+        {
+            if (cycle % 389 == 0) write((ushort)(0x4000 + random.Next(20)), (byte)random.Next(256));
+            if (cycle % 11471 == 0) write(0x4017, (byte)random.Next(256));
+            if (cycle % 5023 == 0) write(0x4015, (byte)random.Next(32));
+            if (cycle % 6581 == 0) mute(random.Next(6), random.Next(2) != 0);
+            tick((cycle % 7) * 0.015625f);
+            trace.Write(irq());
+            bool dma = request();
+            trace.Write(dma);
+            if (dma && (cycle & 1) != 0) supply((byte)random.Next(256));
+            if (cycle % 977 == 0) trace.Write(status());
+            if (cycle % 3191 == 0)
+            {
+                using var snapshot = new MemoryStream();
+                using var writer = new BinaryWriter(snapshot);
+                save(writer);
+                trace.Write(snapshot.GetBuffer(), 0, (int)snapshot.Length);
+                snapshot.Position = 0;
+                using var reader = new BinaryReader(snapshot);
+                load(reader);
+            }
+        }
+        return Hash(events.ToArray());
+    }
+
+    private delegate ReadOnlySpan<int> MapperList();
+    private delegate float CartridgeClock(out bool irq);
+
+    /// <summary>从主机总线和独立 APU 入口交错观察稳态窗口，在采样与帧 IRQ 前后导出真实快照。</summary>
+    private static string MachineSoundWindows(Type machineType, byte[] rom)
+    {
+        var machine = Activator.CreateInstance(machineType, [rom, null])!;
+        var read = machineType.GetMethod("Read")!.CreateDelegate<Func<ushort,byte>>(machine);
+        var write = machineType.GetMethod("Write")!.CreateDelegate<Action<ushort,byte>>(machine);
+        var apu = machineType.GetProperty("Apu")!.GetValue(machine)!;
+        var type = apu.GetType();
+        var tick = type.GetMethod("Tick")!.CreateDelegate<Action<float>>(apu);
+        var mute = type.GetMethod("SetMuted")!.CreateDelegate<Action<int,bool>>(apu);
+        var status = type.GetMethod("ReadStatus")!.CreateDelegate<Func<byte>>(apu);
+        var save = type.GetMethod("Save")!.CreateDelegate<Action<BinaryWriter>>(apu);
+        var load = type.GetMethod("Load")!.CreateDelegate<Action<BinaryReader>>(apu);
+        using var trace = new MemoryStream();
+        using var writer = new BinaryWriter(trace);
+        type.GetProperty("SampleReady")!.SetValue(apu, (Action<float>)writer.Write);
+        var random = new Random(4017);
+        write(0x4015, 31);
+        for (int i = 1; i <= 160_001; i++)
+        {
+            if (i % 823 == 0) write((ushort)(0x4000 + random.Next(20)), (byte)random.Next(256));
+            else read(0xc000);
+            if (i % 1271 == 0) writer.Write(status());
+            if (i % 1367 == 0) mute(random.Next(6), random.Next(2) != 0);
+            if (i % 1499 == 0) tick(0.125f);
+            if (i % 1933 == 0) write(0x4017, (byte)random.Next(256));
+            if (i % 3121 == 0)
+            {
+                using var snap = new MemoryStream();
+                using var saved = new BinaryWriter(snap);
+                save(saved);
+                writer.Write(snap.GetBuffer(), 0, (int)snap.Length);
+                snap.Position = 0;
+                using var reader = new BinaryReader(snap);
+                load(reader);
+            }
+        }
+        return Hash(trace.ToArray());
+    }
+
+    /// <summary>比较每块板在银行切换、IRQ、电平跃变和交替 PPU 地址上的读取及板内状态。</summary>
+    private static string CartridgeEdges(Assembly nes)
+    {
+        const BindingFlags instance = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
+        var type = nes.GetType("NesLab.Core.Cartridge", true)!;
+        var boards = type.GetProperty("SupportedMappers")!.GetMethod!.CreateDelegate<MapperList>()();
+        var image = nes.GetType("NesLab.Diagnostics.VideoChecks", true)!.GetMethod("Image", BindingFlags.Static | BindingFlags.NonPublic)!;
+        var random = new Random(2002);
+        byte[] ram = new byte[4096];
+        random.NextBytes(ram);
+        using var events = new MemoryStream();
+        using var trace = new BinaryWriter(events);
+        foreach (int id in boards)
+        {
+            var rom = image.Invoke(null, [id, 8, 4]);
+            var cart = type.GetMethod("FromBytes")!.Invoke(null, [rom])!;
+            var write = type.GetMethod("CpuWrite")!.CreateDelegate<Action<ushort, byte>>(cart);
+            var tick = type.GetMethod("ClockCpu")!.CreateDelegate<Action>(cart);
+            var irq = type.GetProperty("IrqLine")!.GetMethod!.CreateDelegate<Func<bool>>(cart);
+            var sample = type.GetProperty("ExpansionSample")!.GetMethod!.CreateDelegate<Func<float>>(cart);
+            var combined = type.GetMethod("ClockAndSample", instance)?.CreateDelegate<CartridgeClock>(cart);
+            var fetch = type.GetMethod("FetchPpuBus", instance)?.CreateDelegate<Func<int,byte[],int,byte>>(cart);
+            var observe = type.GetMethod("Observe", instance)!.CreateDelegate<Action<int, int>>(cart);
+            var pattern = type.GetMethod("ReadPattern", instance)!.CreateDelegate<Func<int,byte[],bool,byte>>(cart);
+            var name = type.GetMethod("ReadNt", instance)!.CreateDelegate<Func<int,byte[],byte>>(cart);
+            for (int i = 0; i < 2048; i++)
+            {
+                if ((i & 15) == 0) write((ushort)random.Next(0x6000, 0x10000), (byte)random.Next(256));
+                bool pin;
+                float dac;
+                if (combined is null) { pin = irq(); tick(); dac = sample(); }
+                else dac = combined(out pin);
+                trace.Write(pin);
+                trace.Write(dac);
+                int address = random.Next(0x3000);
+                if (fetch is not null) trace.Write(fetch(address, ram, i * 3));
+                else
+                {
+                    observe(address, i * 3);
+                    trace.Write(address < 0x2000 ? pattern(address, ram, true) : name(address, ram));
+                }
+            }
+            type.GetMethod("Save")!.CreateDelegate<Action<BinaryWriter>>(cart)(trace);
+        }
+        return Hash(events.ToArray());
+    }
+
+    /// <summary>对两个调试图层逐像素取证，同时确认调试窥视前后机器状态保持一致。</summary>
+    private static string[] DebugLayers(object ppu)
+    {
+        var drawings = new List<string>();
+        foreach (var (method, pixels) in new[] { ("DebugPattern", 256 * 128), ("DebugNames", 512 * 480) })
+        {
+            var render = ppu.GetType().GetMethod(method)!.CreateDelegate<Action<int[]>>(ppu);
+            var raster = new int[pixels];
+            render(raster);
+            drawings.Add(Hash(MemoryMarshal.AsBytes(raster.AsSpan())));
+        }
+        return drawings.ToArray();
+    }
+
+    /// <summary>创建真正的 WinForms 菜单和 PixelView，调用真实点击与重绘入口，不向玩家桌面显示窗口。</summary>
+    private static object Desktop(Assembly nes, int[] pixels)
+    {
+        Type shell = nes.GetType("NesLab.Desktop.MainWindow", true)!;
+        using var window = (Form)Activator.CreateInstance(shell, new object?[] {null})!;
+        var bar = window.MainMenuStrip!;
+        var all = bar.Items.Cast<ToolStripMenuItem>().Select(item => new {
+            text = item.Text, children = item.DropDownItems.Cast<ToolStripItem>().Select(child => child.Text).ToArray()
+        }).ToArray();
+        var pause = bar.Items.Cast<ToolStripMenuItem>().Single(item => item.Text!.Contains("暂停"));
+        var speed = bar.Items.Cast<ToolStripMenuItem>().Single(item => item.Text!.Contains("快进"));
+        string initialSpeed = speed.Text!;
+        pause.PerformClick();
+        string paused = pause.Text!;
+        speed.PerformClick();
+        string fast = speed.Text!;
+        if (!paused.Contains("继续") || fast == initialSpeed) throw new InvalidOperationException("实际按钮没有切换状态。");
+        var view = window.Controls.Cast<Control>().Single(c => c.GetType().Name == "PixelView");
+        view.GetType().GetMethod("Present")!.Invoke(view, new object[] {pixels});
+        using var rendered = new Bitmap(view.Width, view.Height);
+        view.DrawToBitmap(rendered, new Rectangle(Point.Empty, view.Size));
+        // 中央区域应有模拟画面的颜色，避免两边同时漏接像素也被认为一致。
+        var colors = new HashSet<int>();
+        for (int y = 0; y < rendered.Height; y += 5)
+        for (int x = 0; x < rendered.Width; x += 5) colors.Add(rendered.GetPixel(x, y).ToArgb());
+        if (colors.Count < 4) throw new InvalidOperationException("PixelView 未显示有效画面。");
+        using var image = new MemoryStream();
+        rendered.Save(image, ImageFormat.Png);
+        return new {title = window.Text, size = $"{window.ClientSize.Width}x{window.ClientSize.Height}",
+            menus = all, paused, fast, pixelView = Hash(image.ToArray())};
+    }
+
+    [STAThread]
+    public static void Main(string[] args)
+    {
+        Assembly nes = Assembly.LoadFrom(Path.GetFullPath(args[0]));
+        Type type = nes.GetType("NesLab.Core.Machine", true)!;
+        var demo = (byte[])nes.GetType("NesLab.Core.DemoRom", true)!.GetMethod("Build")!.Invoke(null, null)!;
+        object machine = Activator.CreateInstance(type, new object?[] {demo, null})!;
+        var run = type.GetMethod("RunFrame")!.CreateDelegate<Func<int, bool>>(machine);
+        var read = type.GetMethod("Read")!.CreateDelegate<Func<ushort, byte>>(machine);
+        var write = type.GetMethod("Write")!.CreateDelegate<Action<ushort, byte>>(machine);
+        var save = type.GetMethod("Save")!.CreateDelegate<Action<BinaryWriter>>(machine);
+        var load = type.GetMethod("Load")!.CreateDelegate<Action<BinaryReader>>(machine);
+        var cpu = type.GetProperty("Cpu")!.GetValue(machine)!;
+        var ppu = type.GetProperty("Ppu")!.GetValue(machine)!;
+        var apu = type.GetProperty("Apu")!.GetValue(machine)!;
+        var pad1 = type.GetField("Pad1")!;
+        var pad2 = type.GetField("Pad2")!;
+        var samples = new List<float>();
+        apu.GetType().GetProperty("SampleReady")!.SetValue(apu, (Action<float>)samples.Add);
+
+        // 两路控制器各使用互补的固定模式。存盘后再恢复，从恢复点重复整条输入路径。
+        pad1.SetValue(machine, (byte)0xA5);
+        pad2.SetValue(machine, (byte)0x3C);
+        write(0x4016, 1); write(0x4016, 0);
+        int first = 0, second = 0;
+        for (int bit = 0; bit < 8; bit++)
+        {
+            first |= (read(0x4016) & 1) << bit;
+            second |= (read(0x4017) & 1) << bit;
+        }
+        if (first != 0xA5 || second != 0x3C) throw new InvalidOperationException("控制器串行数据不符。");
+        pad1.SetValue(machine, (byte)0); pad2.SetValue(machine, (byte)0);
+        for (int f = 0; f < 80; f++) run(-1);
+
+        byte[] Snapshot()
+        {
+            using var stream = new MemoryStream();
+            using var writer = new BinaryWriter(stream);
+            save(writer);
+            return stream.ToArray();
+        }
+        byte[] initial = Snapshot();
+        // 参考进程写出存档，待测进程读取同一文件并以相同手柄输入回放。
+        if (args[1] == "export") File.WriteAllBytes(args[2], initial);
+        else if (args[1] == "import")
+        {
+            using var oldState = new BinaryReader(File.OpenRead(args[2]));
+            load(oldState);
+            if (oldState.BaseStream.Position != oldState.BaseStream.Length || !initial.AsSpan().SequenceEqual(Snapshot()))
+                throw new InvalidOperationException("导入参考版快照后状态不一致。");
+        }
+        else throw new ArgumentException("快照模式应为 export 或 import。");
+        var pixelArray = (int[])ppu.GetType().GetProperty("Pixels")!.GetValue(ppu)!;
+        string screenBefore = Hash(MemoryMarshal.AsBytes(pixelArray.AsSpan()));
+        string Move()
+        {
+            samples.Clear();
+            pad1.SetValue(machine, (byte)0x81);
+            for (int f = 0; f < 16; f++) run(-1);
+            pad1.SetValue(machine, (byte)0);
+            for (int f = 0; f < 4; f++) run(-1);
+            return Hash(Snapshot());
+        }
+        string after = Move();
+        var audio = Hash(MemoryMarshal.AsBytes(CollectionsMarshal.AsSpan(samples)));
+        var moved = Hash(MemoryMarshal.AsBytes(pixelArray.AsSpan()));
+        if (moved == screenBefore || samples.Count == 0) throw new InvalidOperationException("操作后应有图像变化与音频。");
+        using (var input = new BinaryReader(new MemoryStream(initial))) load(input);
+        if (Move() != after || Hash(MemoryMarshal.AsBytes(CollectionsMarshal.AsSpan(samples))) != audio)
+            throw new InvalidOperationException("从相同状态重演后的机器或音频不同。");
+        var desktop = Desktop(nes, pixelArray);
+        var layers = DebugLayers(ppu);
+        if (Hash(Snapshot()) != after) throw new InvalidOperationException("调试图层改变了板卡状态。");
+        var soundEdges = SoundEdges(apu.GetType());
+        var cartridgeEdges = CartridgeEdges(nes);
+        var busSound = MachineSoundWindows(type, demo);
+        string? audit = (string?)nes.GetType("NesLab.FeilongRuntime.NativeAudit")?.GetMethod("Report")?.Invoke(null, null);
+        Console.WriteLine(JsonSerializer.Serialize(new {
+            rom = Hash(demo), pad1 = first, pad2 = second, initial = Hash(initial), after,
+            screenBefore, screenAfter = moved, audio, samples = samples.Count,
+            desktop, layers, soundEdges, busSound, cartridgeEdges, audit, pc = cpu.GetType().GetProperty("PC")!.GetValue(cpu),
+            cycles = type.GetProperty("Cycles")!.GetValue(machine)
+        }));
+    }
+}
