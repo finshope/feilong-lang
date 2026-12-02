@@ -112,6 +112,7 @@
             </div>
             <div class="source-tools"><button type="button" id="compile">编译并载入</button><button type="button" id="rewrite-words">随机换词</button><button type="button" id="undo-rewrite" hidden>撤销换词</button><button type="button" id="debug-init">断在初始化</button><button type="button" id="export-code">导出字节码</button><button type="button" id="restore">恢复原版源码</button></div>
             <div class="compiler-info"><p id="compiler-stats" class="compiler-stats" aria-live="polite">自举编译器待命</p><button type="button" id="inspect-compiler">编译自身</button></div>
+            <p id="run-receipt" class="compiler-stats" aria-live="polite"></p>
             <details class="compile-ledger" id="compile-ledger">
               <summary id="compiler-audit">等待编译回执</summary>
               <table aria-label="本次编译的逐类审查回执"><thead><tr><th>交接类别</th><th>笔数</th><th>通过门禁</th></tr></thead><tbody id="compile-ledger-rows"></tbody></table>
@@ -159,7 +160,7 @@
         <div class="trace">
           <div class="section-head"><h3><i class="pulse" aria-hidden="true">⌁</i> 安全心跳</h3><span class="mono upper">120 MS</span></div>
           <dl class="metrics">
-            <div><dt>心跳帧</dt><dd id="frame">0</dd></div><div><dt>帧步数</dt><dd id="steps">0</dd></div><div><dt>指令 PC</dt><dd id="pc">—</dd></div><div><dt>源码行</dt><dd id="line">—</dd></div>
+            <div><dt>心跳帧</dt><dd id="frame">0</dd></div><div><dt>帧步数</dt><dd id="steps">0</dd></div><div><dt>指令 PC</dt><dd id="pc">—</dd></div><div><dt>源码行列</dt><dd id="line">—</dd></div>
           </dl>
           <pre id="active-line" tabindex="0" aria-label="当前执行位置">等待入口</pre>
           <div class="vm-keys"><button type="button" id="freeze">冻结心跳</button><button type="button" id="step">单步指令</button><button type="button" id="next-frame">推进一帧</button></div>

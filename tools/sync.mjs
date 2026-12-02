@@ -101,7 +101,7 @@ async function buildWorkbench(selfHost) {
     if (name.endsWith(".feilong")) examples[name] = await readText("examples/" + name);
   }
   const workerFiles = [
-    "language/edge-audit.js", "language/permits.js", "language/engine.js",
+    "language/edge-audit.js", "language/permits.js", "language/bootstrap/prose.js", "language/engine.js",
     "language/bootstrap/words.js", "language/bootstrap/optimization-cases.js", "language/bootstrap/kernel.js",
     "language/bootstrap/grammar-table.js", "language/bootstrap/compiler.js", "projects/workbench/worker.js"
   ];
@@ -119,7 +119,8 @@ async function buildWorkbench(selfHost) {
       '<option value="' + escapeText(name).replaceAll('"', "&quot;") + '">' + escapeText(name.slice(0, -8)) + '</option>').join(""),
     WORKER: scriptText(workerCode.join("\n") + "\n" + compilerBoot),
     RENDER: scriptText(await readText("language/bootstrap/words.js") + "\nFeilongWords.vocabulary=" +
-      JSON.stringify(vocabulary) + ";\n" + await readText("projects/workbench/render.js")),
+      JSON.stringify(vocabulary) + ";\n" + await readText("language/bootstrap/prose.js") +
+      "\n" + await readText("projects/workbench/render.js")),
     MONITOR: scriptText(await readText("projects/workbench/monitor.js")),
     APP: scriptText(await readText("projects/workbench/app.js"))
   };

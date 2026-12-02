@@ -144,9 +144,10 @@
 
   /** 一次编译的申请、裁定与签收。接收器按表达式位置寻址，编号无法跨会话复用。 */
   class Session {
-    constructor(source,vocabulary) {
+    constructor(source,vocabulary,point) {
       this.source = source;
       this.vocabulary = vocabulary;
+      this.point = point;
       this.book = new FeilongCases.Book();
       this.applications = new Map();
       this.rejected = new Map();
@@ -236,16 +237,18 @@
       const name = proof.division;
       const fold = proof.cases.some(item => item.rule === "有界常量折叠");
       const code = !proof.known ? "opt.unknown" : proof.firstBad ? "opt.zero" : name ? "opt.nonzero" : fold ? "opt.fold" : "opt.literal";
-      const scope = "第"+data.line+"行，第"+(index%4+1)+"操作数";
+      // 签发文件按编译源记录行序；面向作者的案卷沿用原文行号。
+      const line = this.point ? this.point(data.line, 1).line : data.line;
+      const scope = "第"+line+"行，第"+(index%4+1)+"操作数";
       let blocked = proof.known ? "" : "候选超出受限证明规则，请补交结构化证明。";
-      if (proof.firstBad) blocked = "第"+data.line+"行，夹具在"+proof.firstBad.firstDifference+"处分叉。";
+      if (proof.firstBad) blocked = "第"+line+"行，夹具在"+proof.firstBad.firstDifference+"处分叉。";
       if (code==="opt.zero") blocked = "基线在 "+name+" = 0 时触发除零，候选返回 1。『恒为一』的放量申请已退回。";
       const id = this.book.record({kind:"optimization",subject:name ? name+" / "+name+" → 1" : fold ? "有界常量折叠" : "小整数字面量",
         issuer:OPT, receiver:BACK, status:proof.firstBad ? "已证伪" : app.release ? "已证实" : "待补证", scope,
         evidence:["已签收后缀", "受限整数类型", "可执行夹具"], action:"编码候选指令", write:"本行后缀",
         until:"当前 IR 版本", overturn:"原式、候选、约束版本或任一可观察行为发生变化时重审",
         blocker:blocked, path:app.release ? "放量" : "保留基线", parent:name ? this.rejected.get(name) : undefined,
-        detail:{code,line:data.line,rule:name ? "保留两次读取的常一" : fold ? "有界常量折叠" : "十进制字面量",
+        detail:{code,line,rule:name ? "保留两次读取的常一" : fold ? "有界常量折叠" : "十进制字面量",
           baseline:raw.values,candidate:candidate.values,conditions:data.guard ? [data.guard+" != 0"] : [],
           observations:["值","异常","求值顺序","状态写入","宿主调用","门禁读取"],
           samples:proof.firstBad ? "样例分叉" : "样例一致", fixture:proof.firstBad ?? proof.fixtures.find(test=>test.applicable),

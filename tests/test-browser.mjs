@@ -476,6 +476,54 @@ async function checkWordRewrite(page, waitFor) {
     await waitFor("!step.disabled && document.getElementById('frame').textContent === '0'");
 }
 
+// 用真实编辑器、独立 Worker 和 FLBC 下载验证自然案卷的提交及原文调试定位。
+async function checkProse(page, waitFor) {
+    await click(page, "label[for=tab-source]");
+    await selectExample(page, "收货复核.feilong");
+    await waitFor("!step.disabled && /发现少件\\s+1/.test(vars.textContent)");
+    const draft = await page.js("source.value");
+    const source = draft.replace("记作三", "记作四");
+    assert.notEqual(source, draft);
+    await edit(page, source);
+    await waitFor("!step.disabled && /库存\\s+4/.test(vars.textContent)");
+    await click(page, "#debug-init");
+    await waitFor("steps.textContent === '0' && !step.disabled");
+    assert.match(await page.js("document.getElementById('active-line').textContent"), /把「库存」.*记作四/);
+
+    await click(page, "#export-code");
+    const file = path.join(downloads, "收货复核.flbc");
+    await until(() => existsSync(file), "Chrome 下载收货复核.flbc");
+    const artifact = JSON.parse(await readFile(file, "utf8"));
+    assert.equal(artifact.source, source);
+    const vm = new Feilong.VM(loadBytecode(artifact));
+    for (const entry of ["初始化", "心跳"]) {
+        vm.begin(entry, {});
+        while (vm.active) vm.step();
+    }
+    assert.deepEqual({...vm.output}, {发现少件: 1, 货物齐全: 0, 本次盘点: 4});
+
+    const bad = source.replace("[24] 而是 1", "[24] 而是 @");
+    const lines = bad.split("\n");
+    const row = lines.findIndex(line => line.includes("@"));
+    const place = `L${row + 1}:${lines[row].indexOf("@") + 1}`;
+    await edit(page, bad);
+    await waitFor(`play.disabled && diagnostic.textContent.includes(${JSON.stringify(place)})`);
+    assert.equal(await page.js("document.getElementById('active-line').textContent"), lines[row]);
+
+    await selectExample(page, "门房借伞.feilong");
+    await waitFor("!step.disabled && /余伞\\s+2/.test(vars.textContent)");
+
+    const self = "这不是一段普通文本，而是可执行的肥龙编程语言。这段文本能作为肥龙语运行，不意味着所有文本都是合法的肥龙语";
+    await edit(page, self);
+    const receipt = "document.getElementById('run-receipt')";
+    await waitFor(`!step.disabled && /初始化运行通过.*仅限本次/.test(${receipt}.textContent)`);
+    await click(page, "#debug-init");
+    await waitFor("steps.textContent === '0' && !step.disabled");
+    assert.equal(await page.js(`${receipt}.textContent`), "");
+    await click(page, "#next-frame");
+    await waitFor(`!step.disabled && /初始化运行通过.*仅限本次/.test(${receipt}.textContent)`);
+}
+
 // 主流程从真实 file:// 页面启动；游戏与调试状态取自窗口，下载则核查写盘后的实际字节码。
 async function exercise(page) {
     // 暂扣一次真实快照，直至下一份只续租回执送达；浏览器和 Worker 的时钟照常运行。
@@ -602,6 +650,7 @@ async function exercise(page) {
     await checkGuestCompiler(page, waitFor);
     await checkCasebooks(page, waitFor);
     await checkWordRewrite(page, waitFor);
+    await checkProse(page, waitFor);
     assert.deepEqual(page.exceptions, []);
     assert.deepEqual(page.requests.filter(url => /^https?:/i.test(url)), []);
     assert.deepEqual(page.requests.filter(url => url.startsWith("file:") && url !== entry), []);

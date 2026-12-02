@@ -133,7 +133,7 @@ module.exports = function createReference({assemble, limits, diagnostic, tooLarg
   }
 
   /** 将物理行切成带坐标的词元。粘连词按最长词匹配，拒绝未识别字符。 */
-  function lex(source, line, words) {
+  function lex(source, line, words, point) {
     const pattern = /[ \t]+|#[^\n]*|dry-run(?![A-Za-z0-9_\u4e00-\u9fff])|[0-9]+|[A-Za-z_\u4e00-\u9fff][A-Za-z0-9_\u4e00-\u9fff]*|==|!=|<=|>=|&&|\|\||[+*/%()\[\]!<>-]/gy;
     const tokens = [];
     let offset = 0;
@@ -141,18 +141,18 @@ module.exports = function createReference({assemble, limits, diagnostic, tooLarg
       const match = pattern.exec(source);
       const column = offset + 1;
       if (!match) {
-        throw diagnostic("LexicalEvidenceError", "检索失败，无法辨认字符「" + source[offset] + "」。", { line, column });
+        throw diagnostic("LexicalEvidenceError", "检索失败，无法辨认字符「" + source[offset] + "」。", point(line, column));
       }
       offset = pattern.lastIndex;
       const value = match[0];
       if (value.startsWith("#")) break;
       if (/^[ \t]/.test(value)) continue;
       if (tokens.length === limits.tokens) {
-        throw diagnostic("QuotaError", "本行超过词元门禁上限。", { line, column });
+        throw diagnostic("QuotaError", "本行超过词元门禁上限。", point(line, column));
       }
-      tokens.push({ value:words.canonical(value), line, column });
+      tokens.push({ value:words.canonical(value), ...point(line, column) });
     }
-    tokens.push({ value: "", line, column: source.length + 1 });
+    tokens.push({ value: "", ...point(line, source.length + 1) });
     return tokens;
   }
 
@@ -392,16 +392,15 @@ module.exports = function createReference({assemble, limits, diagnostic, tooLarg
   }
 
   /** 引导专用的原始前端。每次产生一条源指令，保留阶段零诊断顺序。 */
-  function* referenceRows(source) {
+  function* referenceRows(source, point) {
     const origin = { line: 1, column: 1 };
-    if (source.length > limits.source) throw diagnostic("QuotaError", "案卷超过源码长度上限。", origin);
     const lines = source.split(/\r\n|[\n\r]/);
     if (lines.length > limits.lines) throw diagnostic("QuotaError", "案卷超过物理行数上限。", origin);
     const words = FeilongWords.profile(source,vocabulary);
     let stage = -1;
     for (let i = 0; i < lines.length; i++) {
       if (words.headers.has(i + 1)) continue;
-      const tokens = lex(lines[i], i + 1, words);
+      const tokens = lex(lines[i], i + 1, words, point);
       if (!tokens[0].value) continue;
       const row = stage < 0 ? new Parser(tokens).statement() : parseGateRow(tokens, stage);
       if (stage >= 0) stage = row.op === "先灰度再放量" ? -1 : stage + 1;
@@ -411,6 +410,11 @@ module.exports = function createReference({assemble, limits, diagnostic, tooLarg
   }
 
   return function compile(source) {
-    return assemble(source, referenceRows(source));
+    if (source.length > limits.source) {
+      throw diagnostic("QuotaError", "案卷超过源码长度上限。", {line: 1, column: 1});
+    }
+    const prose = FeilongProse.read(source, vocabulary);
+    const point = prose?.point ?? ((line, column) => ({line, column}));
+    return assemble(source, referenceRows(prose?.text ?? source, point), prose?.selfReport);
   };
 };

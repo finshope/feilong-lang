@@ -1,6 +1,8 @@
 // Node 引导和离线编译入口。正常编译只读阶段一镜像；显式重建才启动参考前端。
+import {readFileSync} from "node:fs";
 import {readFile} from "node:fs/promises";
 import assert from "node:assert/strict";
+import {isDeepStrictEqual} from "node:util";
 import "../engine.js";
 import "./kernel.js";
 import "./grammar-table.js";
@@ -12,6 +14,8 @@ const units = [
   ["expr.feilong", "表达式解析"], ["semantic.feilong", "语义核验"], ["optimize.feilong", "代码优化"],
   ["link.feilong", "标签链接"], ["emit.feilong", "后端编码"]
 ];
+const compilerImage = new URL("../../build/compiler-image.json", import.meta.url);
+let verificationCompiler; // 只在进程首次重载自然行文时装入阶段一镜像。
 /** 固定路径源码统一 LF，使 Windows 与其他平台构建出的偏移和镜像一致。 */
 async function read(name) {
   return (await readFile(new URL(name, import.meta.url), "utf8")).replaceAll("\r\n", "\n");
@@ -52,8 +56,12 @@ export async function compilerSource() {
 
 /** 从开发构建目录装载本地自举镜像；通过 node tools/sync.mjs --compiler-only 可从源码重建。 */
 export async function loadCompiler() {
-  const image = JSON.parse(await read("../../build/compiler-image.json"));
-  return FeilongSelf.create(FeilongKernel.fromImage(image), vocabulary, grammar);
+  return fromCompilerImage(await readFile(compilerImage, "utf8"));
+}
+
+/** 编译与重载核对使用同一镜像、客体内核、词表和语法表。 */
+function fromCompilerImage(text) {
+  return FeilongSelf.create(FeilongKernel.fromImage(JSON.parse(text)), vocabulary, grammar);
 }
 
 /** 阶段零构建种子，种子编译自身，再由阶段一重复编译。完整比较镜像和两份客体字节码。 */
@@ -84,7 +92,7 @@ export async function rebuild() {
   return {source, image, compiler};
 }
 
-/** 将本地编译器发出的可执行指令文件交给 VM；加载路径不重新扫描源码。 */
+/** 恢复可执行指令并复核源码引用。自然行文另以阶段一编译结果核对各指令段。 */
 export function loadBytecode(artifact) {
   const {format, source, tokens, nodes, rows} = artifact;
   if (!["FLBC/1", "FLBC/2"].includes(format) || typeof source !== "string" || source.length > Feilong.limits.source) {
@@ -97,5 +105,25 @@ export function loadBytecode(artifact) {
       throw new Error("FLBC 指令段的尺寸或整数无效。");
     }
   }
-  return FeilongSelf.readProgram(source, tokens, nodes, rows, vocabulary, true, format === "FLBC/2",artifact.nonzeroRulings);
+  const prose = FeilongProse.read(source, vocabulary);
+  if (prose && format !== "FLBC/2") throw new Error("自然行文须使用 FLBC/2。");
+  const program = FeilongSelf.readProgram(source, tokens, nodes, rows, vocabulary, true,
+    format === "FLBC/2", artifact.nonzeroRulings, prose);
+  if (artifact.proseFingerprint !== (prose ? program.fingerprint : undefined)) {
+    throw new Error("FLBC 自然行文与生成字节码时的原文版本不一致。");
+  }
+  if (prose) verifyProseBytecode(artifact);
+  return program;
+}
+
+/** 重新走自举编译和裁定，核对源案卷实际应生成的字节码。归档指纹只提供版本标识。 */
+function verifyProseBytecode(artifact) {
+  verificationCompiler ??= fromCompilerImage(readFileSync(compilerImage, "utf8"));
+  const {artifact: expected} = verificationCompiler.compile(artifact.source, true);
+  for (const section of ["tokens", "nodes", "rows", "nonzeroRulings"]) {
+    if (!isDeepStrictEqual(artifact[section], expected[section])) {
+      const message = "FLBC 的 " + section + " 与自然行文的编译结果不一致。";
+      throw Object.assign(new Error(message), {name:"GateCheckFailedError", code:"GateCheckFailedError"});
+    }
+  }
 }

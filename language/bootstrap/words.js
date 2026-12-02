@@ -187,7 +187,16 @@ dry-run 空跑 试运行 预演
 
   /** 用确定性种子逐词抽取另一种写法。源码注释、声明、用户标识与物理换行原样输出。 */
   function rewrite(source, seed, vocabulary) {
-    const terms = profile(source,vocabulary), options = new Map(variants);
+    const limit = FeilongProse.limits.source;
+    if (source.length > limit) throw problem("源码超出 65,536 码元。",1,1);
+    const prose = FeilongProse.read(source,vocabulary);
+    if (prose?.selfReport) return source;
+    const terms = profile(prose?.text ?? source,vocabulary), options = new Map(variants);
+    const headers = prose
+      ? new Set([...terms.headers.keys()].map(line => prose.point(line,1).line))
+      : terms.headers;
+    const ranges = prose?.protectedRanges ?? [];
+    let rangeIndex = 0;
     for (const [alias,word] of terms.custom) options.set(word,[...(options.get(word) ?? [word]),alias]);
     let state = seed >>> 0;
     function draw() {
@@ -196,26 +205,40 @@ dry-run 空跑 试运行 预演
       x ^= x + Math.imul(x ^ (x >>> 7), x | 61);
       return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
     }
-    let line=0, spare=65536-source.length, output="";
-    if (spare < 0) throw problem("源码超出 65,536 码元。",1,1);
+    let line=0, spare=limit-Math.max(source.length,prose?.text.length ?? 0), output="";
     const wordChar = /[A-Za-z0-9_\u4e00-\u9fff]/u;
+    const tokenPattern = /#[^\r\n]*|dry-run(?![A-Za-z0-9_\u4e00-\u9fff])|[A-Za-z_\u4e00-\u9fff][A-Za-z0-9_\u4e00-\u9fff]*|\d+|==|!=|<=|>=|&&|\|\||[ \t]+|./gu;
     for (const physical of source.matchAll(/([^\r\n]*)(\r\n|\r|\n|$)/g)) {
       line++;
       const [raw,text,eol]=physical;
-      if (terms.headers.has(line)) { output+=raw; continue; }
+      const end = physical.index + text.length;
+      const firstRange = rangeIndex;
+      while (rangeIndex < ranges.length && ranges[rangeIndex][0] < end) rangeIndex++;
+      if (headers.has(line)) { output+=raw; continue; }
       let result="", lastChanged=false;
-      for (const token of text.matchAll(/#[^\r\n]*|dry-run(?![A-Za-z0-9_\u4e00-\u9fff])|[A-Za-z_\u4e00-\u9fff][A-Za-z0-9_\u4e00-\u9fff]*|\d+|==|!=|<=|>=|&&|\|\||[ \t]+|./gu)) {
-        const original=token[0], group=options.get(terms.canonical(original));
-        let word=original;
-        if (group && group.length>1) {
-          const alternatives=group.filter(choice => choice!==original);
-          const candidate=alternatives[Math.floor(draw()*alternatives.length)];
-          if (candidate.length-original.length+2<=spare) word=candidate;
+      let cursor = physical.index;
+      // 同一行可能有多处旁白和名称。逐段切词，旁白中的 # 不会吞掉后面的业务句。
+      for (let i = firstRange; i <= rangeIndex; i++) {
+        const [start, after] = i < rangeIndex ? ranges[i] : [end,end];
+        const segment = firstRange === rangeIndex ? text : source.slice(cursor,start);
+        for (const token of segment.matchAll(tokenPattern)) {
+          const original=token[0], group=options.get(terms.canonical(original));
+          let word=original;
+          if (group && group.length>1) {
+            const alternatives=group.filter(choice => choice!==original);
+            const candidate=alternatives[Math.floor(draw()*alternatives.length)];
+            if (candidate.length-original.length+2<=spare) word=candidate;
+          }
+          const changed=word!==original;
+          const pad=(changed || lastChanged) && wordChar.test(result.slice(-1)) && wordChar.test(word[0]);
+          if (pad) { result+=" "; spare--; }
+          result+=word; spare-=word.length-original.length; lastChanged=changed;
         }
-        const changed=word!==original;
-        const pad=(changed || lastChanged) && wordChar.test(result.slice(-1)) && wordChar.test(word[0]);
-        if (pad) { result+=" "; spare--; }
-        result+=word; spare-=word.length-original.length; lastChanged=changed;
+        if (after > start) {
+          result += source.slice(start,after);
+          lastChanged = false;
+        }
+        cursor = after;
       }
       output+=result+eol;
     }

@@ -9,6 +9,7 @@ const usage = `用法
   node tools/sync.mjs --compiler-only          首次使用时从八部门源码重建并核对两代自举
   node tools/flc.mjs 文件.feilong [-o 文件.flbc]
   node tools/flc.mjs --run 文件.flbc [--frames 心跳数]
+                                             自然行文 FLBC 运行前使用本地编译器镜像核对产物
   node tools/flc.mjs --换词 文件.feilong [--seed 42] [-o 新文件.feilong]
   node tools/flc.mjs --词表 [规范词或近义词]
   node tools/flc.mjs --clr projects/neslab/NesLab.Fei.csproj
@@ -57,6 +58,7 @@ async function run(args) {
     while (vm.active) vm.step();
   }
   console.log(JSON.stringify(vm.output, null, 2));
+  if (vm.initializationReceipt) console.error(vm.initializationReceipt.summary);
 }
 
 /** 托管项目的 MSBuild 目标负责调用肥龙语前端，再把已签收产物织入独立桌面程序。 */

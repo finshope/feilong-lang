@@ -1,0 +1,159 @@
+// 肥龙语自然行文通过参考前端、自举编译器和 FLBC 装载入口保留实际案卷语义。
+import assert from "node:assert/strict";
+import {readFile} from "node:fs/promises";
+import test from "node:test";
+import {loadBytecode, loadCompiler} from "../language/bootstrap/node.mjs";
+
+const compiler = await loadCompiler();
+const selfReport = await readFile(new URL("../examples/本段运行自述.feilong", import.meta.url), "utf8");
+const mixed = (await readFile(new URL("../examples/收货复核.feilong", import.meta.url), "utf8"))
+  .replace(/\r\n?|\n/g, "\r\n");
+const bare = `门禁 初始化
+不是 库存 而是 3 但不能据此定案 且不代表 本次盘点以外 且不能推出 货款已经结清
+存证 [24] 而是 1
+局部检索 收货抽样 自 20 共 6 先查 2 寻找 1
+核验 已经命中(收货抽样) 只能证明 直接发现少件
+证据不足 据 收货抽样 缺项 剩余区间 翻案条件 补查命中
+补查余项 全区复核 依据 收货抽样
+记录指纹 发现少件 而是 已经命中(全区复核)
+记录指纹 货物齐全 而是 确认未见(全区复核)
+证据链统一归档
+门禁 直接发现少件
+记录指纹 发现少件 而是 1
+记录指纹 货物齐全 而是 0
+证据链统一归档
+门禁 心跳
+记录指纹 本次盘点 而是 (库存 + 1) - 1
+证据链统一归档`;
+
+/** 运行指定入口至归档，让 VM 执行实际的存证、补查与门禁转交。 */
+function finish(vm, entry) {
+  vm.begin(entry, {});
+  while (vm.active) vm.step();
+}
+
+/** 收货台办结初始化与一次心跳，留出实审计数供语义对比。 */
+function runDocket(program) {
+  const vm = new Feilong.VM(program);
+  finish(vm, "初始化");
+  finish(vm, "心跳");
+  return vm;
+}
+
+test("同一收货案卷在自然行文、普通写法与 FLBC 重装后同样补查少件", async () => {
+  const result = await compiler.compileAsync(mixed, true);
+  assert.equal(result.artifact.source, mixed);
+  const baseline = runDocket(Feilong.compile(bare));
+  assert.deepEqual({...baseline.output}, {发现少件: 1, 货物齐全: 0, 本次盘点: 3});
+  assert.equal(baseline.memory.get(24n), 1n);
+  for (const program of [compiler.compile(bare).program, Feilong.compile(mixed), result.program,
+    loadBytecode(JSON.parse(JSON.stringify(result.artifact)))]) {
+    const vm = runDocket(program);
+    assert.deepEqual(vm.vars, baseline.vars);
+    assert.deepEqual(vm.memory, baseline.memory);
+    assert.deepEqual(vm.output, baseline.output);
+    assert.match(vm.audit.evidence, /6\/6.*已发现/);
+    assert.equal(vm.edgeBook.transfers, baseline.edgeBook.transfers);
+    assert.equal(vm.edgeBook.reviews, baseline.edgeBook.reviews);
+    for (const key of ["checked", "passed", "gateChecks", "dryRuns"]) {
+      assert.equal(vm.audit[key], baseline.audit[key], key);
+    }
+  }
+  assert.equal(result.audit.gateChecks, result.audit.calls * 11);
+  assert.equal(result.audit.dryRuns, result.audit.calls);
+});
+
+test("命中初查时从同一门禁转交，已登记的原有名字保留末尾语气字", () => {
+  const early = mixed.replace("[24]", "[20]");
+  for (const program of [Feilong.compile(early), compiler.compile(early).program]) {
+    const vm = runDocket(program);
+    assert.equal(vm.output.发现少件, 1);
+    assert.equal(vm.output.货物齐全, 0);
+    assert.equal(vm.edgeBook.transfers, 1);
+    assert.match(vm.audit.evidence, /2\/6.*命中/);
+  }
+  const legacy = bare.replaceAll("库存", "库存吧");
+  for (const program of [Feilong.compile(legacy), compiler.compile(legacy).program]) {
+    const vm = runDocket(program);
+    assert.equal(vm.vars.get("库存吧"), 3n);
+  }
+});
+
+test("否定操作、未知命令前缀和不完整的局部检索都会退件", () => {
+  const command = "请 存证 [24] 而是 1。";
+  for (const replacement of ["不要 存证 [24] 而是 1。", "大概 存证 [24] 而是 1。", "请勿 存证 [24] 而是 1。"]) {
+    const invalid = mixed.replace(command, replacement);
+    assert.throws(() => Feilong.compile(invalid));
+    assert.throws(() => compiler.compile(invalid));
+  }
+  const falseClearance = mixed.replace("确认未见(全区复核)", "确认未见(收货抽样)");
+  assert.throws(() => Feilong.compile(falseClearance), {code: "SilenceIsNotClearanceError"});
+  assert.throws(() => compiler.compile(falseClearance), {code: "SilenceIsNotClearanceError"});
+  const unbounded = mixed.replace("，也不说明货款已经结清", "");
+  assert.throws(() => Feilong.compile(unbounded));
+  assert.throws(() => compiler.compile(unbounded));
+});
+
+test("同行第二句及逗号续行的错误列均指向 CRLF 原文", () => {
+  for (const fault of ["请 存证 [24] 而是 1；现在，请 存证 [20] 而是 @。", "请 存证 [24] 而是 1，\r\n    + @。"]) {
+    const source = mixed.replace("请 存证 [24] 而是 1。", fault);
+    const lines = source.split("\r\n");
+    const row = lines.findIndex(line => line.includes("@"));
+    const expected = {code: "LexicalEvidenceError", line: row + 1, column: lines[row].indexOf("@") + 1};
+    assert.throws(() => Feilong.compile(source), expected);
+    assert.throws(() => compiler.compile(source), expected);
+  }
+});
+
+test("连续自然行文能完成一次独立借伞账并输出余数", async () => {
+  const file = await readFile(new URL("../examples/门房借伞.feilong", import.meta.url), "utf8");
+  const paragraph = file.replace(/[\r\n]+/g, "");
+  const revised = paragraph.replace("三把", "五把").replace("一把", "两把").replace("余伞那一栏", "备用伞那一栏");
+  for (const [source, output] of [[file, {余伞: 2}], [paragraph, {余伞: 2}], [revised, {备用伞: 3}]]) {
+    const compiled = compiler.compile(source, true);
+    assert.equal(compiled.artifact.source, source);
+    for (const program of [Feilong.compile(source), compiled.program, loadBytecode(compiled.artifact)]) {
+      const vm = new Feilong.VM(program);
+      finish(vm, "初始化");
+      assert.deepEqual({...vm.output}, output);
+    }
+  }
+});
+
+test("自然行文字节码重装时核对源文和内嵌的运算常量", () => {
+  const source = "门禁 初始化。\n请 记录指纹 结果 而是 探针(input) + 1。\n全案归档。\n门禁 心跳。\n全案归档。";
+  const first = compiler.compile(source, true).artifact;
+  const next = compiler.compile(source.replace("+ 1", "+ 2"), true).artifact;
+  assert.notDeepEqual(first.nodes, next.nodes);
+  assert.throws(() => loadBytecode({...next, nodes: first.nodes}), {code: "GateCheckFailedError"});
+});
+
+test("自述只有真实初始化归档才生成宿主回执，FLBC 重装后须重新执行", () => {
+  const {artifact, program} = compiler.compile(selfReport, true);
+  assert.equal(artifact.format, "FLBC/2");
+  assert.equal(artifact.source, selfReport);
+  let receipt;
+  for (const executable of [Feilong.compile(selfReport), program, loadBytecode(JSON.parse(JSON.stringify(artifact)))]) {
+    const vm = new Feilong.VM(executable);
+    assert.ok(!vm.initializationReceipt);
+    vm.begin("初始化", {});
+    assert.ok(!vm.initializationReceipt);
+    while (vm.active) vm.step();
+    assert.ok(vm.initializationReceipt);
+    assert.match(vm.initializationReceipt.summary, /初始化运行通过.*仅限本次/);
+    assert.equal(vm.initializationReceipt.frame, vm.permits.frame);
+    assert.deepEqual({...vm.output}, {});
+    if (receipt) assert.deepEqual(vm.initializationReceipt, receipt);
+    receipt = vm.initializationReceipt;
+  }
+  const differentClaim = selfReport.replace("不意味着", "意味着");
+  assert.throws(() => Feilong.compile(differentClaim));
+  assert.throws(() => compiler.compile(differentClaim));
+
+  // FLBC 每条记录 40 词，第 36 词登记跳转目标；交换两个入口仍保留归档指令与原文。
+  const rows = artifact.rows.slice();
+  const initializationTarget = 35;
+  const heartbeatTarget = 2 * 40 + 35;
+  [rows[initializationTarget], rows[heartbeatTarget]] = [rows[heartbeatTarget], rows[initializationTarget]];
+  assert.throws(() => loadBytecode({...artifact, rows}), {code: "GateCheckFailedError"});
+});

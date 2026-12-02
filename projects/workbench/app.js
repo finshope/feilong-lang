@@ -118,8 +118,8 @@
   }
 
   // 编译位置与编辑器中的行只在草稿匹配已部署程序时对应。
-  function showLine(line, follow) {
-    write(el.line, line || "—");
+  function showLine(line, follow, column = 0) {
+    write(el.line, line && column ? `L${line}:${column}` : line || "—");
     write(el["active-line"], line ? (lines[line - 1] || "").trim() : "等待入口");
     const visible = dirty ? 0 : line;
     if (visible !== followedLine || follow) {
@@ -146,7 +146,8 @@
     write(el.steps, snapshot.steps ?? "封存");
     write(el.frame, snapshot.frame);
     write(el.pc, snapshot.pc ?? "封存");
-    showLine(snapshot.line, follow);
+    showLine(snapshot.line, follow, snapshot.column);
+    showInitializationReceipt();
     showRegisters(snapshot);
     monitor.observe(snapshot);
     casePanel.observe(snapshot);
@@ -155,6 +156,12 @@
       signingIncident = false;
       el.incident.close();
     }
+  }
+
+  // 只显示当前部署实例对当前源文版本签发的初始化回执。
+  function showInitializationReceipt() {
+    const text = !dirty && !faulted ? scene?.initializationReceipt?.summary : "";
+    write(el["run-receipt"], text ?? "");
   }
 
   // 运行与门禁调试分别控制游戏状态和宿主时钟。
@@ -191,6 +198,7 @@
     frozen = true;
     finishingFrame = false;
     if (!retainArchive) releaseWorker();
+    showInitializationReceipt();
     message(text);
     controls();
   }
@@ -285,7 +293,7 @@
     }
     if (data.type === "fault") {
       if (!scene) write(el["compiler-stats"], "自举编译器 · 源码未通过核验");
-      if (data.line) showLine(data.line, true);
+      if (data.line) showLine(data.line, true, data.column);
       if (data.publicPermit) monitor.showPermit(data.publicPermit);
       monitor.log("退件 · " + data.code);
       const place = data.line ? " · L" + data.line + ":" + data.column : "";
@@ -339,6 +347,7 @@
     sequence = 0;
     finishingFrame = keepFrozen && !breakAtEntry;
     scene = null;
+    showInitializationReceipt();
     followedLine = -1;
     for (const field of [el.steps, el.frame, el.pc, el.vars]) write(field, "—");
     monitor.reset();
@@ -388,6 +397,7 @@
     importVersion++;
     clearRewrite();
     dirty = el.source.value !== compiledText;
+    showInitializationReceipt();
     frozen = true;
     finishingFrame = false;
     manualQueued = undefined;

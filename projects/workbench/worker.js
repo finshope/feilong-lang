@@ -33,7 +33,6 @@ function runFeilongWorker(compiler) {
   let timer;
   let lastSeq = 0;           // 该 Worker 实例上最后一次已接纳的安全心跳。
   let lastPc = 0;
-  let entry = "初始化";
   let lastDisplay;
   let lastDisplayVersion = -1;
 
@@ -118,8 +117,10 @@ function runFeilongWorker(compiler) {
       type: "snapshot", request: request.type, seq: lastSeq, mode, active: vm.active,
       ...(request.caseKind ? {caseRevision:caseRevision(request.caseKind), caseKind:request.caseKind} : {}),
       compilation: request.type === "load" ? compilation : undefined,
-      frame: vm.permits.frame, entry, redacted: hidden, pc: hidden ? null : pc,
+      frame: vm.permits.frame, entry: vm.entry, redacted: hidden, pc: hidden ? null : pc,
       line: hidden ? 0 : vm.program.code[pc]?.line ?? 0,
+      column: hidden ? 0 : vm.program.code[pc]?.column ?? 0,
+      initializationReceipt: hidden ? null : vm.initializationReceipt,
       steps: hidden ? null : vm.steps, work: hidden ? null : vm.work,
       cells: hidden ? null : vm.memory.size,
       ...(!request.compact || request.showRegisters ? inspectRegisters(pc, hidden) : {}),
@@ -169,8 +170,7 @@ function runFeilongWorker(compiler) {
   // 一个请求只执行当前入口的一个切片；同一回调的输入、费用和栈在续片时保持。
   function advance(request) {
     if (!vm.active) {
-      entry = "心跳";
-      vm.begin(entry, request.inputs);
+      vm.begin("心跳", request.inputs);
     }
     const until = Math.min(expiresAt, performance.now() + SLICE_MS);
     do {
@@ -193,7 +193,7 @@ function runFeilongWorker(compiler) {
     mode = request.paused ? "paused" : "live";
     expiresAt = performance.now() + LEASE_MS;
     timer = setTimeout(watch, LEASE_MS);
-    vm.begin(entry, request.inputs);
+    vm.begin("初始化", request.inputs);
     if (request.breakAtEntry) postMessage(snapshot(request));
     else advance(request);
   }
@@ -218,7 +218,7 @@ function runFeilongWorker(compiler) {
     if (type === "inspectRegisters") {
       const redacted = Boolean(vm.transaction || vm.redacted);
       const pc = vm.active ? vm.pc : lastPc;
-      postMessage({type: "registers", redacted, entry, cells: redacted ? null : vm.memory.size,
+      postMessage({type: "registers", redacted, entry: vm.entry, cells: redacted ? null : vm.memory.size,
         ...inspectRegisters(pc, redacted)});
       return;
     }

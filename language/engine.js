@@ -1,7 +1,8 @@
-// Node 使用本地模块；离线页面和 Worker 测试在安装解释器前装入同一许可组件。
+// Node 使用本地模块；离线 Worker 在安装解释器前装入许可与源码配额组件。
 if (typeof module !== "undefined" && module.exports) {
   require("./edge-audit.js");
   require("./permits.js");
+  require("./bootstrap/prose.js");
 }
 
 /** 安装肥龙语公共验证器和单指令虚拟机，编译前端由宿主选择。 */
@@ -10,7 +11,7 @@ globalThis.installFeilong = function installFeilong() {
 
   // 浏览器执行配置。位宽按绝对值计，work 是每回调的指令和表达式节点总数。
   const limits = Object.freeze({
-    source: 65536, lines: 2048, tokens: 96, digits: 78, bits: 256,
+    ...FeilongProse.limits, tokens: 96, digits: 78, bits: 256,
     steps: 16384, work: 65536, cells: 16384, calls: 64, scanCells: 512,
   });
   const magnitudeLimit = 1n << BigInt(limits.bits);
@@ -121,7 +122,7 @@ globalThis.installFeilong = function installFeilong() {
   }
 
   /** 两个前端共用运行时类型与许可验证器。自举前端提供已重定位的跳转目标。 */
-  function assemble(source, rows) {
+  function assemble(source, rows, selfReport = null) {
     const origin = {line: 1, column: 1};
     const code = [];
     const labels = new Map();
@@ -237,6 +238,15 @@ globalThis.installFeilong = function installFeilong() {
     checkControlDomains(code, labels);
     permits.link(code, labels, proofs);
     const program = { code, labels, fingerprint: hashText(source), linePolicy };
+    if (selfReport) {
+      // 自述归约只登记两个入口，各自直接归档，重载时也须复核真实入口与指令。
+      const hasClosingEntries = labels.size === 2 && labels.get("初始化") === 0 && labels.get("心跳") === 1;
+      const onlyArchives = code.length === 2 && code.every(row => row.op === "证据链统一归档" && row.cost === 1);
+      if (!hasClosingEntries || !onlyArchives || code[0].line !== selfReport.line || code[0].column !== selfReport.column) {
+        throw diagnostic("GateCheckFailedError", "自述须由本次初始化入口直接执行原句归档。", selfReport);
+      }
+      program.selfReport = selfReport;
+    }
     const targets = new Int32Array(code.length).fill(-1);
     for (let pc = 0; pc < code.length; pc++) {
       const row = code[pc];
@@ -280,6 +290,8 @@ globalThis.installFeilong = function installFeilong() {
       this.steps = 0;                      // 本回调已计入的语句数。
       this.work = 0;                       // 语句与表达式节点累计费用。
       this.active = false;                 // 调度器是否仍有当前回调可推进。
+      this.entry = null;                   // 当前宿主回调的公开入口。
+      this.initializationReceipt = null;   // 本次实例由运行时签发的原文自述回执。
       this.fault = null;                   // 资源或客体故障的定位现场。
       this.audit = {passed: 0, checked: 0, gateChecks: 0, dryRuns: 0, calls: 0, layers: 0, readLayers: 0, redundantLayers: 0,
         hash: "", rollbacks: 0, disclaimer: "", stage: "", evidence: "", permit: null};
@@ -299,6 +311,8 @@ globalThis.installFeilong = function installFeilong() {
       const site = { line: 1, column: 1 };
       if (this.active) throw diagnostic("HostContractError", "现有回调仍在核验中。", site);
       if (entry !== "初始化" && entry !== "心跳") throw diagnostic("HostContractError", "未登记的宿主入口。", site);
+      this.entry = entry;
+      if (entry === "初始化") this.initializationReceipt = null;
       this.pc = this.program.labels.get(entry);
       this.flow.begin(this.program.code[this.pc].domain);
       this.permits.frame++;
@@ -801,6 +815,7 @@ globalThis.installFeilong = function installFeilong() {
           this.stack.length = 0;
           this.callPath.length = 0;
           this.active = false;
+          this.recordInitializationReceipt(row);
           break;
         default:
           if (row.lineCase) FeilongLineCases.execute(this, row);
@@ -810,6 +825,17 @@ globalThis.installFeilong = function installFeilong() {
         next = this.fallBook.take(this.pc,next,this.flow.active);
       }
       this.pc = next;
+    }
+
+    /** 只有原文自述对应的正常归档指令能签发本次初始化的运行回执。 */
+    recordInitializationReceipt(row) {
+      const report = this.program.selfReport;
+      if (this.entry !== "初始化" || !report || report.line !== row.line || report.column !== row.column) return;
+      const version = this.program.fingerprint.toString(16).padStart(8, "0");
+      this.initializationReceipt = {
+        line: row.line, column: row.column, frame: this.permits.frame, version,
+        summary: `初始化运行通过（仅限本次实例，源码指纹 ${version}，第 ${this.permits.frame} 拍）`
+      };
     }
 
     /** 只有已提交的锁存值才取得真正的宿主交付回执。 */

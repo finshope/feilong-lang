@@ -59,8 +59,12 @@
   }
 
   /** 给当前案卷建立指令视图。工作区只包含已经生成的行/词/后缀节点。 */
-  function readProgram(source, tokens, nodes, rows, vocabulary, fromFile = false, packed = false, certificates = []) {
-    const terms = FeilongWords.profile(source,vocabulary);
+  function readProgram(source, tokens, nodes, rows, vocabulary, fromFile = false, packed = false, certificates = [], prose = null) {
+    const text = prose?.text ?? source;
+    const point = prose?.point ?? ((line, column) => ({line, column}));
+    const terms = FeilongWords.profile(text,vocabulary);
+    const physicalLines = /([^\n\r]*)(?:\r\n|\r|\n|$)/g;
+    const indexedLines = fromFile && prose ? Array.from(text.matchAll(physicalLines)) : null;
     const names = [];
     for (const [word, id] of Object.entries(vocabulary)) names[id] = word;
     if (packed) nodes = expandNodes(nodes, vocabulary);
@@ -75,6 +79,11 @@
       }
     }
     const cache = [];
+    /** 指令文件的编译坐标只用于校验，面向宿主的退件使用原文位置。 */
+    function rejectAt(id, line, column) {
+      const site = point(line, column);
+      reject(id, site.line, site.column);
+    }
     // 字节码也可由本地文件载入，转为 BigInt 之前限制字面量的长度和位宽。
     function integer(site) {
       if (site.value.length > Feilong.limits.digits || !/^\d+$/.test(site.value)) reject(3, site.line, site.column);
@@ -85,14 +94,22 @@
     function token(ptr, line) {
       const at = ptr - TOKENS;
       if (at < 0 || at % 4 || at + 4 > tokens.length) throw new Error("词元地址超出指令文件。");
+      const start = tokens[at + 1];
+      const length = tokens[at + 2];
+      const column = tokens[at + 3];
+      if (indexedLines) {
+        const physical = indexedLines[line - 1];
+        if (!physical || column < 1 || start !== physical.index + column - 1 || column - 1 + length > physical[1].length) {
+          rejectAt(2, line, 1);
+        }
+      }
       const index = at / 4;
       if (!cache[index]) {
-        const start = tokens[at + 1];
-        if (start < 0 || tokens[at + 2] < 0 || start + tokens[at + 2] > source.length) throw new Error("词元超出源码范围。");
-        const raw = source.slice(start, start + tokens[at + 2]);
+        if (start < 0 || length < 0 || start + length > text.length) throw new Error("词元超出源码范围。");
+        const raw = text.slice(start, start + length);
         const value = tokens[at] < 10 ? raw : terms.canonical(raw);
-        if (fromFile && tokens[at] >= 10 && vocabulary[value] !== tokens[at]) reject(2,line,tokens[at+3]);
-        cache[index] = {value, line, column: tokens[at + 3]};
+        if (fromFile && tokens[at] >= 10 && vocabulary[value] !== tokens[at]) rejectAt(2, line, column);
+        cache[index] = {value, ...point(line, column)};
       }
       return cache[index];
     }
@@ -137,30 +154,30 @@
     function verifySourceMap() {
       let at = 0;
       let line = 0;
-      for (const physical of source.matchAll(/([^\n\r]*)(?:\r\n|\r|\n|$)/g)) {
+      for (const physical of indexedLines ?? text.matchAll(physicalLines)) {
         line++;
-        const text = physical[1];
-        const start = text.search(/[^ \t]/);
-        if (start < 0 || text[start] === "#" || terms.headers.has(line)) continue;
-        if (at >= rows.length) reject(2, line, start + 1);
+        const physicalLine = physical[1];
+        const start = physicalLine.search(/[^ \t]/);
+        if (start < 0 || physicalLine[start] === "#" || terms.headers.has(line)) continue;
+        if (at >= rows.length) rejectAt(2, line, start + 1);
         const site = token(rows[at], line);
-        const head = /^[A-Za-z_\u4e00-\u9fff][A-Za-z0-9_\u4e00-\u9fff]*/.exec(text.slice(start));
+        const head = /^[A-Za-z_\u4e00-\u9fff][A-Za-z0-9_\u4e00-\u9fff]*/.exec(physicalLine.slice(start));
         if (rows[at + 1] !== line || tokens[rows[at] - TOKENS + 1] !== physical.index + start ||
-            !head || terms.canonical(head[0]) !== site.value) reject(2, line, start + 1);
+            !head || terms.canonical(head[0]) !== site.value) rejectAt(2, line, start + 1);
         const stage = rows[at + 3];
         if (rows[at + 2] || site.value === "门禁域") {
-          const words = text.slice(start).split("#", 1)[0].trimEnd().split(/[ \t]+/).map(terms.canonical);
+          const words = physicalLine.slice(start).split("#", 1)[0].trimEnd().split(/[ \t]+/).map(terms.canonical);
           if (site.value === "门禁域") {
-            if (rows[at + 2] || words.length !== 2 || words[1] !== token(rows[at + 36], line).value) reject(2, line, start + 1);
+            if (rows[at + 2] || words.length !== 2 || words[1] !== token(rows[at + 36], line).value) rejectAt(2, line, start + 1);
           } else if (stage === Feilong.gateActions.length) {
-            if (words.join(" ") !== "进行 dry-run 以检验一致性") reject(2, line, start + 1);
+            if (words.join(" ") !== "进行 dry-run 以检验一致性") rejectAt(2, line, start + 1);
           } else if (words.length !== 1 || words[0] !== Feilong.gateActions[stage]) {
-            reject(2, line, start + 1);
+            rejectAt(2, line, start + 1);
           }
         }
         at += ROW_WIDTH;
       }
-      if (at !== rows.length) reject(2, line, 1);
+      if (at !== rows.length) rejectAt(2, line, 1);
     }
     if (fromFile) verifySourceMap();
     function* instructions() {
@@ -168,7 +185,7 @@
       let prior;
       for (let at = 0; at < rows.length; at += ROW_WIDTH) {
         const line = rows[at + 1], site = token(rows[at], line);
-        const row = {op: site.value, line, column: site.column, cost:rows[at + 4]};
+        const row = {op: site.value, line: site.line, column: site.column, cost:rows[at + 4]};
         if (row.cost < 1 || row.cost > Feilong.limits.tokens + 1) throw new Error("指令费用超出行词元配额。");
         if (row.op === "门禁域") row.domain = token(rows[at + 36], line).value;
         if (rows[at + 2]) {
@@ -182,7 +199,7 @@
             if (rows[at + 5 + operand * 2]) mask += 1 << operand;
           }
           if (rows[at + 37] !== role || rows[at + 38] !== mask || rows[at + 39] !== expectedPc) {
-            reject(2, line, site.column);
+            reject(2, site.line, site.column);
           }
           if (!role) expectedPc++;
         }
@@ -240,7 +257,7 @@
         yield row;
       }
     }
-    const program = Feilong.assemble(source, instructions());
+    const program = Feilong.assemble(source, instructions(), prose?.selfReport);
     if (fileCases.size) throw Object.assign(new Error("旧裁定失效，后端指令未签收随档裁定。"),{code:"StaleRulingError"});
     return program;
   }
@@ -265,19 +282,24 @@
     const tables = constants(vocabulary, grammar);
     function start(source) {
       if (source.length > Feilong.limits.source) reject(3, 1, 1);
+      const prose = FeilongProse.read(source, vocabulary);
+      const text = prose?.text ?? source;
       const machine = kernel.create(CAPACITY), m = machine.memory;
-      const applications = machine.optimization = new FeilongOptimizations.Session(source,vocabulary);
-      const terms = FeilongWords.profile(source,vocabulary);
+      const applications = machine.optimization = new FeilongOptimizations.Session(text,vocabulary,prose?.point);
+      const terms = FeilongWords.profile(text,vocabulary);
       const lexicon = terms.custom.size ? constants(vocabulary,grammar,terms.custom) : tables;
       for (const [at, data] of lexicon) m.set(data, at);
-      for (let i = 0; i < source.length; i++) m[i] = source.charCodeAt(i);
+      for (let i = 0; i < text.length; i++) m[i] = text.charCodeAt(i);
       for (const offset of terms.headers.values()) m[offset] = 35;
-      m[65536] = source.length;
+      m[65536] = text.length;
       return {
         pump: () => machine.run("初始化", Feilong.limits.steps),
         finish(emit = false) {
           const [count, error, line, column, tokenEnd, encodedEnd, folds, rawEnd] = machine.exportWords(65537, 65545);
-          if (error) reject(error, line, column);
+          if (error) {
+            const site = prose ? prose.point(line, column) : {line, column};
+            reject(error, site.line, site.column);
+          }
           const tokens = machine.exportWords(TOKENS, tokenEnd, "词法扫描");
           machine.verifyWords(NODES, rawEnd, "表达式解析");
           const nodes = machine.exportWords(ENCODED, encodedEnd, "后端编码");
@@ -291,10 +313,11 @@
             }
           }
           applications.checkOutput(nodes,rows);
-          const program = readProgram(source, tokens, nodes, rows, vocabulary, false, true);
+          const program = readProgram(source, tokens, nodes, rows, vocabulary, false, true, [], prose);
           const result = {program, steps:machine.totalSteps, audit:machine.audit, folds, casebook:applications.book};
           if (emit) {
             result.artifact = {format:"FLBC/2", source, tokens:Array.from(tokens), nodes:Array.from(nodes), rows:Array.from(rows)};
+            if (prose) result.artifact.proseFingerprint = program.fingerprint;
             if (applications.fileRulings.length) result.artifact.nonzeroRulings=applications.fileRulings;
           }
           return result;
