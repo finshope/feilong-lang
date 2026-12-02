@@ -66,7 +66,6 @@ test("同一行的自然旁白、名称与括注原样保留，后面的业务�
   const expected = execute(compiler.compile(source).program);
   assert.equal(expected.ports.账单,3);
   assert.equal(expected.ports.余量,2);
-  let wroteSymbol = false;
   for (const seed of [1,2,3,4,5,6,7,8]) {
     const changed = FeilongWords.rewrite(source,seed,vocabulary);
     assert.ok(changed.startsWith(prelude));
@@ -75,11 +74,22 @@ test("同一行的自然旁白、名称与括注原样保留，后面的业务�
     assert.ok(changed.includes(comment));
     assert.ok(!changed.includes("请 登记数"));
     assert.ok(!changed.includes(" 减去 "));
-    wroteSymbol ||= changed.includes(" - ");
+    assert.ok(!changed.includes(" - "));
     assert.deepEqual(execute(compiler.compile(changed).program),expected);
     assert.deepEqual(execute(Feilong.compile(changed)),expected);
   }
-  assert.ok(wroteSymbol);
+  assert.deepEqual(execute(compiler.compile(source.replace(" 减去 一"," - 一")).program),expected);
+});
+
+test("文章换词保留办理动作、算式宾语和先后关系，仍逐项经过调用围栏",async()=>{
+  const source = await readFile(new URL("../projects/snake/snake.feilong",import.meta.url),"utf8");
+  const baseline = compiler.compile(source).program;
+  for (const seed of [1,42,9182]) {
+    const copy = FeilongWords.rewrite(source,seed,vocabulary);
+    assert.match(copy,/先按顺序办完十一项手续。依次要/u);
+    assert.doesNotMatch(copy,/相除以|与之相等|先[把将]「得分」送到|[+*/%]|依次要[^。]*探测器/u);
+    assert.deepEqual(execute(compiler.compile(copy).program),execute(baseline));
+  }
 });
 
 test("受限运行自述及随记保持原文", () => {

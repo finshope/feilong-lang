@@ -86,7 +86,7 @@ test("断拍不能充当相邻证据，封存的前一拍经查档可以在同�
 });
 
 test("每个不确定调用点须交代去向；电平不能直接签票，转签不得扩大用途或写范围", () => {
-  refuses(mixed.replace("，缺证就「延期」", ""), {code:"GateCheckFailedError"});
+  refuses(mixed.replace("。缺证就「延期」", ""), {code:"GateCheckFailedError"});
   refuses(mixed.replace("探针、检查", "检查、探针"), {code:"GateCheckFailedError"});
   for (const line of [sign,relay,use]) refuses(source.replace(line,line.replace(" 待补证则 延期","")),/待补证则|句型/);
   refuses(source.replace("相邻两拍 待补证则 延期","相邻两拍 待补证则 猜测"),/待补证/);

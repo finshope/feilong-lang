@@ -2,7 +2,7 @@
 (() => {
   "use strict";
   const lexicon = `
-门禁 关卡 审批点 准入点
+门禁 关卡 审批点 准入点 核对准入条件 复验准入条件
 门禁域 责任部门 审批部门 管辖域
 不是 并不是 并非原值 原值作废
 而是 更准确地说 现登记为 改记作
@@ -15,7 +15,7 @@
 证据链统一归档 封卷归档 证据统一入档 全案归档
 先灰度再放量 试行后放行 灰度通过后执行 预审后调用
 复核完毕 复审完毕 审结返回 复核后返回
-探针 采样探头 探测器 探头
+探针 采样探头 探测器 探头 采集读数 核查探针
 灰度 随机抽样 抽取样本 灰度抽样
 不等于 有别于 异于 不同于
 等同于 等价于 与之相等 等同
@@ -32,10 +32,10 @@
 检查 核查 查对 查检
 评估 评定 研判 评测
 冻结 锁定现场 暂行封存 定格现场
-快照 拍摄快照 留存切片 现场留影
+快照 拍摄快照 留存切片 现场留影 保存快照
 哈希 计算摘要 求取指纹 散列
-夹具 验证夹具 试验工装 测试夹具
-回滚 撤销变更 回退现场 恢复基线
+夹具 验证夹具 试验工装 测试夹具 核对夹具 检查测试夹具
+回滚 撤销变更 回退现场 恢复基线 核查回滚条件 检查回滚办法
 审计围栏 审批围栏 开立审查围栏 全链路围栏
 进行 执行一次 开展 开始进行
 dry-run 空跑 试运行 预演
@@ -125,6 +125,15 @@ dry-run 空跑 试运行 预演
 ! 逻辑取反 反转真假
 `.trim().split("\n").map(line => Object.freeze(line.split(" ")));
   const meanings = new Map(), variants = new Map();
+  // 清单叙述的是各步要做的事情；器具名和位置名仍可用于基本语言的门禁标签。
+  const procedureVerbs = new Map([
+    ["核验",["查验","核对"]],["探针",["采集读数","核查探针"]],["检查",["检查","核查"]],
+    ["审计",["稽核","审查"]],["评估",["评定","评估"]],["冻结",["暂行封存","锁定现场"]],
+    ["快照",["保存快照","拍摄快照"]],["哈希",["计算摘要","求取指纹"]],
+    ["夹具",["核对夹具","检查测试夹具"]],["门禁",["核对准入条件","复验准入条件"]],
+    ["回滚",["核查回滚条件","检查回滚办法"]]
+  ]);
+  const incompleteInfixes = new Set(["与之相等","等同","相除以","取余数","求余","并且成立","两项皆成立","或者成立","至少一项成立","数值相同","数值相异"]);
   for (const group of lexicon) {
     variants.set(group[0], group);
     for (const word of group) {
@@ -309,8 +318,15 @@ dry-run 空跑 试运行 预演
     }
     /** 单独抽取一个词的异体，保留为分隔符预留的源码余量。 */
     function alternate(original, group, spare, separator) {
-      if (!group || group.length < 2) return original;
-      const alternatives = group.filter(choice => choice !== original);
+      if (!group) return original;
+      const alternatives = group.filter(choice => {
+        if (choice === original) return false;
+        if (!prose) return true;
+        if (/^[+*/%&|<>=!-]+$/u.test(choice) || incompleteInfixes.has(choice)) return false;
+        if (["先把","先将","请先"].includes(choice) && !original.includes("先")) return false;
+        return true;
+      });
+      if (!alternatives.length) return original;
       const candidate = alternatives[Math.floor(draw() * alternatives.length)];
       return candidate.length - original.length + separator <= spare ? candidate : original;
     }
@@ -324,6 +340,17 @@ dry-run 空跑 试运行 预演
       const firstRange = rangeIndex;
       while (rangeIndex < ranges.length && ranges[rangeIndex][0] < end) rangeIndex++;
       if (headers.has(line)) { output+=raw; continue; }
+      const dispatch = prose && FeiCaseSentences.callChecklist(text);
+      if (dispatch) {
+        const verbs = dispatch.actions.map(word => alternate(word,procedureVerbs.get(terms.canonical(word)),spare,0));
+        const sentence = "请「" + dispatch.target + "」接手之前，先按顺序办完十一项手续。依次要" + verbs.join("、") + "。最后预演一次，核对交接结果。";
+        const extra = sentence.length - text.length;
+        if (extra <= spare) {
+          output += sentence + eol;
+          spare -= extra;
+          continue;
+        }
+      }
       let result="", lastChanged=false;
       let cursor = physical.index;
       // 同一行可能有多处旁白和名称。逐段切词，旁白中的 # 不会吞掉后面的业务句。

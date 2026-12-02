@@ -20,7 +20,7 @@
   const inputPorts = new Map(Object.entries({累加器原值:"a", 操作数字节:"value", 状态原字节:"status", 当前指令编号:"op", 索引寄存器原值:"x",
     最高分记录:"best", 玩家指令:"command", 方向按键:"key"}));
   const outputPorts = new Map(Object.entries({算术回执:"result", 历史最高分:"best", 游戏状态:"state", 本局得分:"score", 蛇身长度:"length",
-    食物位置:"food", 移动方向:"direction", 反向拒绝次数:"reverse", 审查等级:"tier", 本拍抽查次数:"rounds", 引脚电平:"pin", 中断锁存状态:"latched"}));
+    食物位置:"food", 移动方向:"direction", 反向拒绝次数:"reverse", 反向转弯请求被拒次数:"reverse", 审查等级:"tier", 本拍抽查次数:"rounds", 引脚电平:"pin", 中断锁存状态:"latched"}));
   const report = new RegExp("送到主机的「(" + name + ")」一栏", "uy");
   const randomBelow = new RegExp("从零起抽一个小于「(" + name + ")」的数","uy");
   const evidence = new RegExp("「(" + name + ")」(已经找到目标|已经查完整个范围仍未见到目标)","uy");
@@ -37,6 +37,8 @@
   const compareFlag = /^如果「([^」]+)」与「([^」]+)」(相同|不同)，就把「([^」]+)」记为一，否则记为零。$/u;
   const bothFlags = /^只有「([^」]+)」和「([^」]+)」都成立，才把「([^」]+)」置一，其余情况清零。$/u;
   const sum = /^「([^」]+)」是(「[^」]+」(?:、?「[^」]+」)*和「[^」]+」)的和。$/u;
+  const difference = /^(?:用|拿)(「[^」]+」|[0-9]+)减去(「[^」]+」|[0-9]+)，差值记作「([^」]+)」。$/u;
+  const addTo = /^把「([^」]+)」加到「([^」]+)」上。$/u;
   const subtractKept = new RegExp("^从「(" + name + ")」的低(" + count + ")位里减去它的低(" + count + ")位，所得的差记作「(" + name + ")」。$","u");
   const articleTitle = /^《([^《》\s。#]+)》$/u;
   const boundaries = /[〈〉]|第(?:[0-9零一二三四五六七八九十两]+格|〈)|输入口「|送到主机的「|从零起抽一个小于|」的(?:相反数|[低第])|」已|」从第|」和「|」栏|」在|」指向的格子|」往[前后]|地址为|(?:这里说的|所谓|要算出)「/u;
@@ -80,6 +82,10 @@
     if (both) return "把「" + both[3] + "」记作「" + both[1] + "」 并且 「" + both[2] + "」。";
     const total = sum.exec(line);
     if (total) return "把「" + total[1] + "」记作 " + [...total[2].matchAll(/「([^」]+)」/gu)].map(item=>item[0]).join(" 加上 ") + "。";
+    const diff = difference.exec(line);
+    if (diff) return "把「" + diff[3] + "」记作 " + diff[1] + " 减去 " + diff[2] + "。";
+    const update = addTo.exec(line);
+    if (update) return "把「" + update[2] + "」记作「" + update[2] + "」 加上 「" + update[1] + "」。";
     const kept = subtractKept.exec(line);
     if (kept) return "把「" + kept[4] + "」记作「" + kept[1] + "」的低" + kept[2] + "位 减去 「" + kept[1] + "」的低" + kept[3] + "位。";
     const receipt = byteReceipt.exec(line);
@@ -94,7 +100,7 @@
 
   /** 可读拼法到基本算式的坐标对应，只在确实出现这种拼法时分配。 */
   function prepare(source, limit, problemAt, cells = new Map(), definitions = new Map()) {
-    const numberPhrases = /两边同为一的位留下|所得的位值记作|所得的差记作|输入口读到的数|回执从低位起依次填入|置一，否则清零|否则记为零|其余情况清零|」的和。|」(?:加上|减去|乘以|除以|不超过|不低于|不等于|大于|小于|等于|模)/u;
+    const numberPhrases = /两边同为一的位留下|所得的位值记作|所得的差记作|差值记作|」加到「|输入口读到的数|回执从低位起依次填入|置一，否则清零|否则记为零|其余情况清零|」的和。|」(?:加上|减去|乘以|除以|不超过|不低于|不等于|大于|小于|等于|模)/u;
     if (!boundaries.test(source) && !numberPhrases.test(source) && !definitions.size) return null;
     const chunks = [], offsets = [], protectedRanges = [], groups = [];
     let plain = 0, cursor = 0, lineStart = true;
@@ -127,7 +133,7 @@
       const ch = source[cursor];
       if (ch === "\n" || ch === "\r") { lineStart = true; cursor++; continue; }
       if (ch === " " || ch === "\t") { cursor++; continue; }
-      if (lineStart && "从把回「如只".includes(ch)) {
+      if (lineStart && "从把回「如只用拿".includes(ch)) {
         const end = noteEnd(source,cursor);
         const line = source.slice(cursor,end).trimEnd();
         const rewritten = numberSentence(line,problemAt,cursor);

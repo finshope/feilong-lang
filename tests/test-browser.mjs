@@ -309,7 +309,9 @@ async function checkSafety(page, waitFor) {
 async function checkInitStack(page, waitFor) {
     await click(page, "#debug-init");
     await waitFor("steps.textContent === '0' && !step.disabled");
-    assert.ok(await page.js("document.getElementById('active-line').textContent.includes('探针(best)')"));
+    const opening = await page.js("document.getElementById('active-line').textContent");
+    assert.match(opening,/输入口「最高分记录」的读数/u);
+    assert.ok((await page.js("source.value")).split("\n").includes(opening));
     await click(page, "#step");
     await waitFor("steps.textContent === '1' && !step.disabled");
     assert.equal(await page.js("layers.textContent"), "2");
@@ -503,7 +505,7 @@ async function checkProse(page, waitFor) {
     }
     assert.deepEqual({...vm.output}, {发现少件: 1, 货物齐全: 0, 本次盘点: 4});
 
-    const bad = source.replace("把一写进第二十四格", "把 @ 写进第二十四格");
+    const bad = source.replace("在地址为二十四的格子里写入一", "在地址为二十四的格子里写入@");
     assert.notEqual(bad, source);
     const lines = bad.split("\n");
     const row = lines.findIndex(line => line.includes("@"));

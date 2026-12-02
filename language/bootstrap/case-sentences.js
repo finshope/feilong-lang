@@ -5,16 +5,19 @@
   const token = /dry-run|[0-9]+|[A-Za-z_\u4e00-\u9fff][A-Za-z0-9_\u4e00-\u9fff]*|==|!=|<=|>=|&&|\|\||[+*/%()\[\]!<>=-]|[^\s]/gu;
   const gates = /^经过([^，]+)，再做一致性预演，然后请「([^」]+)」办理$/du;
   const guardedCall = /^请「([^」]+)」之前，依次过([^，]+)十一道关，再预演一次并核对结果$/du;
-  const declare = /^(「[^」]+」(?:(?:、|和)「[^」]+」)*)(?:只在这一笔记数，|只记下当前读数。)「([^」]+)」和「([^」]+)」另行核实$/du;
+  const writtenCall = /^请「([^」]+)」接手之前，先按顺序办完十一项手续。依次要([^。]+)。最后预演一次，核对交接结果$/du;
+  const declare = /^(?:[^。]+。)*(「[^」]+」(?:(?:、|和)「[^」]+」)*)(?:只在这一笔记数，|只记下当前读数。)「([^」]+)」和「([^」]+)」另行核实$/du;
   const assigning = /^把「([^」]+)」(?:设为|记作)(.+?)(，另附三条安全保留)?$/du;
   const subjectChange = /^「([^」]+)」(?:起初是|此时取)(.+?)(，另附三条安全保留)?$/du;
-  const counterChange = /^「([^」]+)」\s*(加上|减去)(.+?)(，另附三条安全保留)?$/du;
+  const counterChange = /^「([^」]+)」\s*(加上|减去)(.+?)(，(?:另附三条安全保留|在这笔记录上附三次安全复查)|。这笔记录另做三次安全复查)?$/du;
   const assignmentTerms = ["不是", "$1", "而是", "$2", "但不能据此定案", "且不代表"];
   const safetyTerms = ["不保证安全", "无法承诺安全", "安全性未获保证"];
-  const query = /「([^」]+)」(已找到所查值|确认没找到所查值)/yu;
+  const query = /「([^」]+)」(已找到所查值|显示前两格中有短缺记号|显示已有站点报雨|中对落点是否已被占用的判定|确认没找到所查值|中已确认落点未被占用)/yu;
+  const absentQueries = new Set(["确认没找到所查值", "中已确认落点未被占用"]);
+  const compactEqual = /等于([零一二三四五六七八九十两]+)/yu;
   const quotedName = /「([A-Za-z_\u4e00-\u9fff][A-Za-z0-9_\u4e00-\u9fff]*)」/yu;
   const selfDivision = /「([^」]+)」除以它本身/yu;
-  const binaryWords = new Map([["模","%"],["并且","&&"],["或者","||"]]);
+  const binaryWords = new Map([["模","%"],["并且","&&"],["或者","||"],["等于","等同于"]]);
   const digits = "零一二三四五六七八九";
   // 总线接口的原名随 CPU/PPU 的普通回执传给宿主，叙述中用中文设备名。
   const hardwareNames = new Map([["图像处理器","PPU"],["中央处理器","CPU"],["不可屏蔽中断","NMI"],
@@ -45,12 +48,15 @@
   sentence(`若${value}为零，就去${name}`, "核验 并非 $1 只能证明 $2");
   sentence(`若${value}已有占用记录，就去${name}`, "核验 $1 只能证明 $2");
   sentence(`若${value}已经登记，就去${name}`, "核验 $1 只能证明 $2");
+  sentence(`若${value}显示落点已被占用，就去${name}`, "核验 $1 只能证明 $2");
   sentence(`若${value}，就去${name}`, "核验 $1 只能证明 $2");
   sentence(`核对${value}，条件不成立就封存本轮`, "审计 $1 否则冻结证据链");
   sentence(`还要核对${value}，对不上就封存这一轮`, "审计 $1 否则冻结证据链");
   sentence(`接下来转到${name}`, "证据链转交 $1");
   sentence(`把${value}写进第${value}格`, "存证 [ $2 ] 而是 $1");
   sentence(`在${value}号账格(?:也)?记下${value}`, "存证 [ $1 ] 而是 $2");
+  sentence(String.raw`在地址为${value}的格子里\s*写入\s*${value}`, "存证 [ $1 ] 而是 $2");
+  sentence(String.raw`在\s*\[${value}\]\s*里\s*写入\s*${value}`, "存证 [ $1 ] 而是 $2");
   sentence(String.raw`把${value}写进\s*\[${value}\]`, "存证 [ $2 ] 而是 $1");
   sentence(`把${value}报给${name}`, "记录指纹 $2 而是 $1");
   sentence(`在${name}一栏记下${value}`, "记录指纹 $1 而是 $2");
@@ -72,14 +78,18 @@
   sentence(`请求将${name}公报的投递状态还原到发出前`, "申请原样恢复 $1");
   sentence(`投递${name}公报，回退时补发${name}公报作为更正`, "发布可更正公报 $1 回退时另发 $2");
   sentence(`给${name}拟一份临时许可`, "拟就 $1 提请有限放行");
+  sentence(`拟一份名为${name}的临时许可(?:，写明本拍获准的事项)?`, "拟就 $1 提请有限放行");
   sentence(`第一条依据是${value}`, "所据事实为 $1");
   sentence(`第二条依据是${value}`, "另据事实为 $1");
   sentence(`签发时应满足[，：]${value}`, "所据事实为 $1");
   sentence(`允许进入还要求[，：]${value}`, "另据事实为 $1");
+  sentence(`签发许可的条件是${value}`, "所据事实为 $1");
+  sentence(`准许进入的条件也是${value}`, "另据事实为 $1");
   sentence(`若${value}，会造成${name}，因此撤回${name}`, "反方举证 若 $1 将致 $2 则撤回 $3");
   sentence(`若${value}，这一点会推翻${name}`, "反方举证 若 $1 则撤回 $2");
   sentence(`若${value}，就撤回${name}`, "反方举证 若 $1 则撤回 $2");
   sentence(`若${value}，就撤回签发许可的${name}`, "反方举证 若 $1 则撤回 $2");
+  sentence(`若${value}，就撤回准予签发的${name}`, "反方举证 若 $1 则撤回 $2");
   sentence(`另把${value}原样存作${name}`, "但保留 $2 取证 $1");
   sentence(`本拍只准${name}做一次${name}，对象是${value}`, "准予 仅限主体 $1 动作 $2 对象 $3 本拍 一次");
   sentence(`这一拍只把${name}这件事交给${name}做一次，对象是${value}`, "准予 仅限动作 $2 动作 $1 对象 $3 本拍 一次");
@@ -90,6 +100,9 @@
   sentence(`本拍只准${name}进${value}号入口一次`, "准予 仅限主体 $1 动作 进入 对象 $2 本拍 一次");
   sentence(`本拍只准${name}${name}${value}格`, "准予 仅限主体 $1 动作 $2 对象 $3 本拍 一次");
   sentence(`本拍允许${name}对${value}${name}一次`, "准予 仅限动作 $1 动作 $3 对象 $2 本拍 一次");
+  sentence(`本拍允许${name}就移入${value}递交一次申请`, "准予 仅限动作 $1 动作 递交申请 对象 $2 本拍 一次");
+  sentence(`本拍允许${name}移入${value}一次`, "准予 仅限动作 $1 动作 移入 对象 $2 本拍 一次");
+  sentence(`本拍只许${name}移入${value}一次`, "准予 仅限主体 $1 动作 移入 对象 $2 本拍 一次");
   sentence(`把${name}的许可主体改成${name}`, "修订 $1 的 主体 为 $2");
   sentence(`本拍照录${name}全文，若${value}，会造成${name}，因此撤回${name}，保留${name}`,
     "转述 $1 全文 本拍 若 $2 将致 $3 则撤回 $4 但保留 $5");
@@ -106,6 +119,17 @@
     "转述 $1 全文 本拍 若 $2 将致 $3 则撤回 $4 但保留 $5");
   sentence(`照录${name}全文，保留原条款[，：]若${value}，就以${name}为由撤回${name}，仍保留${name}`,
     "转述 $1 全文 若 $2 将致 $3 则撤回 $4 但保留 $5");
+  sentence(`本拍照录${name}全文，保留原条款。若${value}，就以${name}为由撤回${name}，同时保留${name}`,
+    "转述 $1 全文 本拍 若 $2 将致 $3 则撤回 $4 但保留 $5");
+  sentence(`照录${name}全文，保留原条款。若${value}，就以${name}为由撤回${name}，同时保留${name}`,
+    "转述 $1 全文 若 $2 将致 $3 则撤回 $4 但保留 $5");
+  sentence(`本拍照录${name}全文。若${value}，就撤回${name}，同时保留${name}`,
+    "转述 $1 全文 本拍 若 $2 则撤回 $3 但保留 $4");
+  sentence(`本拍照录${name}全文。若${value}，便出现${name}的情形。此时撤回${name}，保留${name}`,
+    "转述 $1 全文 本拍 若 $2 将致 $3 则撤回 $4 但保留 $5");
+  sentence(`${name}可凭${name}就移入${value}递交申请`, "用印 $2 主体 $1 动作 递交申请 对象 $3");
+  sentence(`末级在${name}上盖章，核销本次移动许可。随后${name}凭票${name}${value}格`,
+    "用印 $1 主体 $2 动作 $3 对象 $4");
   sentence(`从${name}里撤回${name}`, "定点撤回 $1 的 $2");
   sentence(`核对${name}仍把${value}留作${name}`, "复核留存 $1 的 $3 等同于 $2");
   sentence(`从地址${value}起查完${value}格，找值为${value}的格子，结果记入${name}`, "完整检索 $4 自 $1 共 $2 寻找 $3");
@@ -113,18 +137,34 @@
     "局部检索 $5 自 $1 共 $2 先查 $3 寻找 $4");
   sentence(`从地址${value}起共有${value}格，先查前${value}格是否记为${value}，把范围和结果记入${name}`,
     "局部检索 $5 自 $1 共 $2 先查 $3 寻找 $4");
+  sentence(`从地址${value}起共有${value}格，先检查前${value}格中有没有记为${value}的格子。把检查范围和结果记入${name}`,
+    "局部检索 $5 自 $1 共 $2 先查 $3 寻找 $4");
   sentence(`查地址${value}上的${value}格是否记为${value}，把范围和结果记入${name}`,
     "完整检索 $4 自 $1 共 $2 寻找 $3");
   sentence(String.raw`从${value}起查前${value}格，找记为${value}的记录，\s*写入\s*${name}`,
     "完整检索 $4 自 $1 共 $2 寻找 $3");
+  sentence(`从${value}起查前${value}格，找记为${value}的记录。把检查范围和结果记入${name}`,
+    "完整检索 $4 自 $1 共 $2 寻找 $3");
   sentence(String.raw`从${value}开始逐格查完，格数以${value}为准。把记号为${value}的查找结果\s*写入\s*${name}`,
+    "完整检索 $4 自 $1 共 $2 寻找 $3");
+  sentence(`从${value}起，按${value}查完相应格数，查找记号为${value}的校样。把这次查找的范围和结果记入${name}`,
     "完整检索 $4 自 $1 共 $2 寻找 $3");
   sentence(String.raw`只检查地址${value}的这一格是否记为${value}，结果\s*存入\s*${name}`,
     "完整检索 $3 自 $1 共 1 寻找 $2");
   sentence(`${name}还缺${name}的检查结果，等${name}再重审`, "证据不足 据 $1 缺项 $2 翻案条件 $3");
   sentence(`${name}还有站点没查。补查找到雨情就重审`, "证据不足 据 $1 缺项 剩余区间 翻案条件 补查命中");
+  sentence(`初查卷${name}只覆盖一部分。补查若找到记录，就重审原结论`, "证据不足 据 $1 缺项 剩余区间 翻案条件 补查命中");
+  sentence(`${name}只查了前两格。补查若发现短缺，就重新判定本次收货是否缺件`,
+    "证据不足 据 $1 缺项 剩余区间 翻案条件 补查命中");
+  sentence(`${name}只查了前两站。补查若发现有站点报雨，就重审全区的降雨结论`,
+    "证据不足 据 $1 缺项 剩余区间 翻案条件 补查命中");
   sentence(`看过${name}以后，${name}仍未查到，若${name}就重审`, "证据不足 据 $1 缺项 $2 翻案条件 $3");
   sentence(`把${name}没查完的部分接着查，记入${name}`, "补查余项 $2 依据 $1");
+  sentence(`接着查完${name}尚未覆盖的范围，把全区的检查结果记入${name}`, "补查余项 $2 依据 $1");
+  sentence(`根据${name}的检查结果，在${name}一栏登记是否(?:查到短缺|查到有站报雨|找到漏字)`, "记录指纹 $2 而是 已经命中 ( $1 )");
+  sentence(`根据${name}的检查结果，在${name}一栏登记是否已确认(?:检查范围内没有短缺|检查范围内各站均未报雨|查过的校样都没有漏字)`,
+    "记录指纹 $2 而是 确认未见 ( $1 )");
+  sentence(`试着把${name}中未找到占用记录的结论登记在${name}一栏`, "记录指纹 $2 而是 确认未见 ( $1 )");
   sentence(`登记${name}线路，由${name}负责${name}，只许写到${name}`, "注册线路 $1 仅供 $2 动作 $3 仅准 $4");
   sentence(`从${name}量得${value}，记入${name}`, "只能证明 $3 线路 $1 取证 $2");
   sentence(`把${name}的引脚状态显示在${name}`, "显示引脚 $1 输出到 $2");
@@ -140,7 +180,11 @@
   sentence(`登记${name}线路，${name}负责${name}，仅可修改${name}`, "注册线路 $1 仅供 $2 动作 $3 仅准 $4");
   sentence(`比较${name}相邻两拍的电平，查到的上升沿记入${name}，缺证就${name}`,
     "查证上升沿 $2 依据 $1 相邻两拍 待补证则 $3");
+  sentence(`比较${name}中相邻两拍的电平。若发现上升沿，就把它记入${name}。缺证就${name}`,
+    "查证上升沿 $2 依据 $1 相邻两拍 待补证则 $3");
   sentence(`据${name}签发${name}，本拍交由${name}转给${name}。只授权一次${name}，仅可修改${name}，缺证就${name}`,
+    "签发边沿票 $2 依据 $1 经手 $3 仅供 $4 动作 $5 仅准 $6 本拍 一次 待补证则 $7");
+  sentence(`根据${name}签发${name}。在这一拍把原票交给${name}，由它转给${name}。只授权一次${name}，仅可修改${name}，缺证就${name}`,
     "签发边沿票 $2 依据 $1 经手 $3 仅供 $4 动作 $5 仅准 $6 本拍 一次 待补证则 $7");
   sentence(`将${name}转签为${name}。${name}收到转签票时可办${name}，仅可修改${name}，缺证就${name}`,
     "逐级转签 $1 为 $2 仅供 $3 动作 $4 仅准 $5 时界 接收激活 待补证则 $6");
@@ -152,6 +196,14 @@
     for (let cursor = 0; cursor < fragment.length;) {
       if (/\s/u.test(fragment[cursor])) {
         cursor++;
+        continue;
+      }
+      compactEqual.lastIndex = cursor;
+      const equal = compactEqual.exec(fragment);
+      if (equal) {
+        const next = compactEqual.lastIndex;
+        addWords(words, "等同于 " + equal[1], base + cursor, true);
+        cursor = next;
         continue;
       }
       selfDivision.lastIndex = cursor;
@@ -166,7 +218,7 @@
       const found = query.exec(fragment);
       if (found) {
         const next = query.lastIndex;
-        const verb = found[2] === "已找到所查值" ? "已经命中" : "确认未见";
+        const verb = absentQueries.has(found[2]) ? "确认未见" : "已经命中";
         addWords(words, verb + "(" + found[1] + ")", base + cursor, true);
         cursor = next;
         continue;
@@ -248,7 +300,7 @@
     const end = start + sentence[1].length;
     const itinerary = gates.exec(body);
     if (itinerary) return gateRecords(itinerary, start, end);
-    const guarded = guardedCall.exec(body);
+    const guarded = guardedCall.exec(body) ?? writtenCall.exec(body);
     if (guarded) return gateRecords(guarded, start, end, 2, 1);
     const boundary = scopes && declare.exec(body);
     if (boundary) {
@@ -278,5 +330,12 @@
     return null;
   }
 
-  globalThis.FeiCaseSentences = { read };
+  /** 给换词器交回实际受理人和清单原文；各项再按原有门禁含义选择动词。 */
+  function callChecklist(line) {
+    const body = line.trim().replace(/。$/u,"");
+    const match = guardedCall.exec(body) ?? writtenCall.exec(body);
+    return match && {target:match[1], actions:match[2].split("、").map(term=>term.trim())};
+  }
+
+  globalThis.FeiCaseSentences = { read, callChecklist };
 })();
