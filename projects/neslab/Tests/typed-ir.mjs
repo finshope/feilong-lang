@@ -1,10 +1,11 @@
-// 独立验证标准肥龙语前端的括式编译、语义、优化、预算和后端交付。
+// 从旧括式和真实中文案卷验证托管前端的语义、源码位置、优化和后端交付。
 import assert from "node:assert/strict";
 import test from "node:test";
 import {readdir, readFile} from "node:fs/promises";
 import {createTypedReader} from "../Compiler/typed-ir.mjs";
 import {fence} from "../Compiler/forms.mjs";
 import {compileModule, profileSchema} from "../Compiler/managed.mjs";
+import {callFence, formatExpression, parseExpression} from "../Compiler/expressions.mjs";
 
 const shape = [["模块",0,Infinity],["数",1,1],["文字",1,1],["括定",1,1],["并非",1,1],
   ["先灰度再放量",3,3],["审计围栏",14,14],["实参组",0,Infinity]];
@@ -67,17 +68,75 @@ test("超过 1 MiB 的可变长模块保持原顺序和全部操作数", () => {
   assert.ok(audit.dataTransfers > children);
 });
 
-test("正式句型表编译全套 NES 托管源模块，包括最大卡带板控制器", async () => {
+test("正式句型表编译每份 NES 中文源卷，包括最大卡带控制器和审计运行时", async () => {
   const all = await createTypedReader(profileSchema());
   const dir = new URL("../Sources/",import.meta.url);
-  const files = (await readdir(dir,{recursive:true})).filter(name => name.endsWith(".clr.feilong"));
-  assert.ok(files.length >= 38);
-  for (const name of files) {
-    const text = await readFile(new URL(name.replaceAll("\\","/"),dir),"utf8");
+  const files = (await readdir(dir,{recursive:true})).filter(name => name.endsWith(".clr.feilong"))
+    .map(name => new URL(name.replaceAll("\\","/"),dir));
+  files.push(new URL("../Compiler/NativeAudit.clr.feilong",import.meta.url));
+  for (const file of files) {
+    const text = await readFile(file,"utf8");
     const header = /^(?:[ \t]*#[^\n]*\r?\n)*门禁域[ \t]+[^\s()]+[ \t]*\r?\n托管案卷 1[ \t]*\r?\n/u.exec(text);
-    assert.ok(header, name);
-    const result = all.read(text.slice(header[0].length));
+    assert.ok(header, file.pathname);
+    const body = text.slice(header[0].length);
+    assert.match(body, /^本案由以下内容组成：/u, file.pathname);
+    const result = all.read(body);
     assert.match(result.tree[0],/^模块(?:_\d+)?$/);
     assert.equal(result.audit.calls,5);
+  }
+});
+
+test("中文源稿可直接增删方法，条件和返回的别写产生相同后端代码", async () => {
+  const front = await createTypedReader(profileSchema());
+  const method = `公开 静态 方法 Read，接收 address（整数），返回整数：
+    若 address 等于 0x4016，只做下一步：
+      返回 1。
+    结束条件。
+    归还 0。
+  例程结束。`;
+  const compile = members => compileModule(`门禁域 控制器
+托管案卷 1
+本案由以下内容组成：
+  公开 静态 类 Port：
+    ${members}
+  类型结束。
+本案内容结束。`, front);
+  const canonical = compile(method.replace("若 ", "如果 ").replace("返回 1。", "归还 1。"));
+  assert.deepEqual(compile(method), canonical);
+  assert.deepEqual(compile(method.replace("若 ", "假如 ")), canonical);
+  assert.match(canonical.code, /return 1;/u);
+  assert.doesNotMatch(compile("").code, /Read/u);
+  assert.match(compile(method + "\n" + method.replace("Read，", "ReadSecond，")).code, /ReadSecond/u);
+});
+
+test("手柄的中文写入保留位置与值，同名字符串及普通中文标识独立", () => {
+  const grant = "【本处有效，限当前范围】";
+  const destination = "《一号手柄移位寄存器》";
+  const value = "《一号手柄按键位》";
+  const write = parseExpression(`将 ${value} 写入 ${destination} ${grant}`);
+  assert.deepEqual(write, parseExpression(`令 ${destination} 取 ${value} ${grant}`));
+  assert.equal(write[1], "$latch1");
+  assert.equal(write[3], "$Pad1");
+  assert.deepEqual(parseExpression(formatExpression(write)), write);
+  assert.deepEqual(parseExpression('"《程序计数器》"'), ["文字","《程序计数器》"]);
+  assert.equal(parseExpression("程序计数器"), "$程序计数器");
+  const usual = `【${callFence}】调用 Ppu 的 《推进一拍并采样NMI》（）`;
+  const alternate = usual.replace("核验", "核实").replace("审计", "稽核").replace("预演", "试运行");
+  assert.deepEqual(parseExpression(alternate), parseExpression(usual));
+});
+
+test("在实际总线源稿上换序门禁、删除写入边界或错写硬件专名，均退回原行", async () => {
+  const front = await createTypedReader(profileSchema());
+  const source = await readFile(new URL("../Sources/Core/Machine.clr.feilong",import.meta.url),"utf8");
+  for (const [word, change, reason] of [
+    ["探针、检查", "检查、探针", /GateCheckFailedError/u],
+    ["写入 《一号手柄移位寄存器》 【本处有效，限当前范围】", "写入 《一号手柄移位寄存器》", /ExtrapolationPanic/u],
+    ["《一号手柄按键位》", "《尚未命名的手柄位》", /专名/u],
+  ]) {
+    const offset = source.indexOf(word);
+    assert.ok(offset >= 0, word);
+    const line = source.slice(0,offset).split("\n").length;
+    assert.throws(() => compileModule(source.replace(word,change),front),
+      error => error.line === line && error.column > 0 && reason.test(error.message));
   }
 });

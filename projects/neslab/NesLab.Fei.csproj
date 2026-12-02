@@ -10,12 +10,12 @@
   <Target Name="DrawNesLabIcon" BeforeTargets="PrepareForBuild" Inputs="$(MSBuildProjectDirectory)/Tools/draw-icon.mjs" Outputs="$(ApplicationIcon)">
     <Exec Command="node &quot;$(MSBuildProjectDirectory)/Tools/draw-icon.mjs&quot;" />
   </Target>
-  <!-- 入口只编译肥龙语生成的开发中间件和平台审计宿主。参考项目及其程序集不在依赖图中。 -->
+  <!-- 业务和审计运行时均由肥龙语生成。SDK 只编译本次构建的中间文件。 -->
   <Target Name="FeilongCompile" BeforeTargets="CoreCompile">
     <Exec Command="node &quot;$(MSBuildProjectDirectory)/build.mjs&quot;" UseUtf8Encoding="Always" StdOutEncoding="utf-8" StdErrEncoding="utf-8"/>
     <ItemGroup>
       <Compile Include="$(MSBuildProjectDirectory)/obj/feilong/woven/**/*.cs"/>
-      <Compile Include="$(MSBuildProjectDirectory)/Compiler/NativeAudit.cs"/>
+      <Compile Include="$(MSBuildProjectDirectory)/obj/feilong/runtime/NativeAudit.cs"/>
     </ItemGroup>
   </Target>
 </Project>

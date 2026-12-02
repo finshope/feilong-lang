@@ -4,16 +4,21 @@ import {execFileSync} from "node:child_process";
 import {mkdtemp, mkdir, rm, writeFile} from "node:fs/promises";
 import path from "node:path";
 import {fileURLToPath} from "node:url";
+import {compileNativeAudit} from "../Compiler/runtime.mjs";
+import {profileSchema} from "../Compiler/managed.mjs";
+import {createTypedReader} from "../Compiler/typed-ir.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const obj = path.join(root, "obj");
 await mkdir(obj, {recursive:true});
 const dir = await mkdtemp(path.join(obj, "audit-counts-"));
 try {
-    const source = path.join(root, "Compiler/NativeAudit.cs");
+    const reader = await createTypedReader(profileSchema());
+    const runtime = await compileNativeAudit(reader);
+    await writeFile(path.join(dir, "NativeAudit.cs"), runtime.code);
     await writeFile(path.join(dir, "Test.csproj"), `<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup>
         <OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><Nullable>enable</Nullable>
-        </PropertyGroup><ItemGroup><Compile Include="${source}"/></ItemGroup></Project>`);
+        </PropertyGroup></Project>`);
     await writeFile(path.join(dir, "Program.cs"), `
 using System;
 using System.Reflection;

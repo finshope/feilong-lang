@@ -4535,5 +4535,253 @@
   null,
   null,
   "}"
+ ],
+ "字段_13": [
+  null,
+  "private",
+  "static",
+  null,
+  ";"
+ ],
+ "读取属性_3": [
+  null,
+  "get",
+  null,
+  ";"
+ ],
+ "属性_9": [
+  "private",
+  "static",
+  null,
+  null,
+  null
+ ],
+ "业务方法_21": [
+  null,
+  "private",
+  "static",
+  null,
+  null,
+  null,
+  null,
+  ";"
+ ],
+ "值类型_6": [
+  "internal",
+  "readonly",
+  "ref",
+  "struct",
+  null,
+  "{",
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  "}"
+ ],
+ "属性条件组": [
+  "{",
+  "}"
+ ],
+ "按属性匹配": [
+  null,
+  null
+ ],
+ "业务方法_22": [
+  null,
+  "public",
+  "static",
+  null,
+  null,
+  null,
+  null,
+  ";"
+ ],
+ "类型形参": [
+  null
+ ],
+ "声明泛型形参": [
+  "<",
+  null,
+  ">"
+ ],
+ "限用引用类型": [
+  "class"
+ ],
+ "约束类型形参": [
+  "where",
+  null,
+  ":",
+  null
+ ],
+ "业务方法_23": [
+  "public",
+  "static",
+  null,
+  null,
+  null,
+  null,
+  null,
+  null
+ ],
+ "引用类型位": [
+  "ref",
+  null
+ ],
+ "引用位置": [
+  "ref",
+  null
+ ],
+ "业务方法_24": [
+  "public",
+  "static",
+  null,
+  null,
+  null,
+  null,
+  null
+ ],
+ "业务方法_25": [
+  "public",
+  "static",
+  null,
+  null,
+  null,
+  null,
+  null,
+  ";"
+ ],
+ "解构绑定_2": [
+  "(",
+  null,
+  ",",
+  null,
+  ")"
+ ],
+ "托管类_10044": [
+  "private",
+  "sealed",
+  "class",
+  null,
+  "{",
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  "}"
+ ],
+ "参数表_9942": [
+  "(",
+  null,
+  ",",
+  null,
+  ",",
+  null,
+  ",",
+  null,
+  ",",
+  null,
+  ",",
+  null,
+  ",",
+  null,
+  ")"
+ ],
+ "构造_6": [
+  "internal",
+  null,
+  null,
+  null,
+  ";"
+ ],
+ "业务方法_26": [
+  null,
+  "public",
+  null,
+  null,
+  null,
+  null
+ ],
+ "值类型_7": [
+  "internal",
+  "readonly",
+  "struct",
+  null,
+  null,
+  "{",
+  null,
+  null,
+  null,
+  null,
+  "}"
+ ],
+ "业务方法_27": [
+  "public",
+  null,
+  null,
+  null,
+  null,
+  null
+ ],
+ "值类型_8": [
+  "internal",
+  "ref",
+  "struct",
+  null,
+  "{",
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  "}"
+ ],
+ "托管类_10045": [
+  "internal",
+  "static",
+  "class",
+  null,
+  "{",
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  "}"
  ]
 }

@@ -2,6 +2,7 @@
 import {readFile} from "node:fs/promises";
 import {loadCompiler} from "../../../language/bootstrap/node.mjs";
 import {fence} from "./forms.mjs";
+import {isManagedProse, parseManagedProse} from "./managed-prose.mjs";
 
 const SCHEMA_BASE = 1024;
 const MAX_TOKENS = 1000000; // 最宽工作区为每个词元 10 个整数，低于整数内核的 16M 词上限。
@@ -18,7 +19,6 @@ function issue(text, pos, reason) {
 
 /** 单遍取词只提供括号、解码文本与原位置。嵌套、句首、元数和围栏由客体解释。 */
 function tokenize(text, names, ids) {
-  if (text.length > MAX_MODULE_UNITS) throw issue(text, 0, "模块超过源码配额");
   const values = [], offsets = [];
   const token = /\s+|#[^\n\r]*|[()]|"(?:[^"\\\u0000-\u001f]|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))*"|[^()#"\s]+/gyu;
   let pos = 0;
@@ -34,16 +34,50 @@ function tokenize(text, names, ids) {
     else if (word === ")") id = -2;
     else {
       const atom = word[0] === '"' ? JSON.parse(word) : word;
-      id = ids.get(atom);
-      if (id === undefined) {
-        id = names.length;
-        ids.set(atom, id);
-        names.push(atom);
-      }
+      id = atomId(atom, names, ids);
     }
     values.push(id);
     offsets.push(start);
   }
+  return {values, offsets};
+}
+
+/** 给旧括式和中文句段的共用词池登记已经解码的文字。 */
+function atomId(atom, names, ids) {
+  let id = ids.get(atom);
+  if (id === undefined) {
+    id = names.length;
+    ids.set(atom, id);
+    names.push(atom);
+  }
+  return id;
+}
+
+/** 中文句段提供带物理位置的输入词，后续的核验、优化和下放仍由客体完成。 */
+function tokenizeProse(text, names, ids) {
+  const positions = new WeakMap();
+  const lineStarts = [0, ...Array.from(text.matchAll(/\n/g), item => item.index + 1)];
+  const root = parseManagedProse(text, (node, line, column) => {
+    positions.set(node, lineStarts[line - 1] + column - 1);
+  });
+  const values = [], offsets = [];
+  const append = (word, offset) => {
+    if (values.length === MAX_TOKENS) throw issue(text, offset, "模块词元过多");
+    values.push(word);
+    offsets.push(offset);
+  };
+  function visit(node, offset, depth) {
+    if (!Array.isArray(node)) {
+      append(atomId(node, names, ids), offset);
+      return;
+    }
+    const start = positions.get(node) ?? offset;
+    if (depth >= 256) throw issue(text, start, "句段深度超限");
+    append(-1, start);
+    for (const operand of node) visit(operand, start, depth + 1);
+    append(-2, start);
+  }
+  visit(root, 0, 0);
   return {values, offsets};
 }
 
@@ -93,8 +127,10 @@ export async function createTypedReader(schema) {
 
   /** 一篇源文获得自己的整数词池和预算；仅用具有预期最后写域的后端输出组装结果。 */
   function read(bodyText) {
+    if (bodyText.length > MAX_MODULE_UNITS) throw issue(bodyText, 0, "模块超过源码配额");
     const names = signatureNames.slice(), ids = new Map(signatureIds);
-    const {values, offsets} = tokenize(bodyText, names, ids);
+    const lexer = isManagedProse(bodyText) ? tokenizeProse : tokenize;
+    const {values, offsets} = lexer(bodyText, names, ids);
     const n = values.length;
     const input = SCHEMA_BASE + arities.length;
     const kinds = input + n, syntax = kinds + n, compact = syntax + 3 * n;

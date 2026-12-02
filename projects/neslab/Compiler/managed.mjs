@@ -1,7 +1,7 @@
 // 肥龙语托管配置。将带边界声明的运算、结构控制、调用围栏和 CLR 声明编译为 .NET 后端输入。
-import { readFile } from "node:fs/promises";
 import { binaryOperators, assignmentOperators, unaryOperators, fence, armor } from "./forms.mjs";
-const layouts = JSON.parse(await readFile(new URL("clr-layouts.json", import.meta.url), "utf8"));
+import layouts from "./clr-layouts.json" with { type: "json" };
+import { memberLayouts } from "./managed-prose.mjs";
 const primitives = new Set(
   "bool byte sbyte short ushort int uint long ulong char double float decimal string object void".split(
     " ",
@@ -15,6 +15,8 @@ export function profileSchema() {
   const put = (name, min, max = min) => schema.set(name, { min, max });
   for (const [name, layout] of Object.entries(layouts))
     put(name, layout.filter((p) => p === null).length);
+  for (const [name, layout] of memberLayouts)
+    put(name, layout.headCount, Infinity);
   for (const name of binaryOperators.keys()) put(name, 2);
   for (const name of assignmentOperators.keys()) put(name, 3 + armor.length);
   for (const [name, entry] of unaryOperators)
@@ -47,7 +49,7 @@ export function profileSchema() {
   return schema;
 }
 
-/** 头部只声明配置和物理域，结构解析、实参检查和变长后缀输出由已编译的肥龙语读取器完成。 */
+/** 头部声明托管配置和物理域，后续按原稿语法进入同一个受检读取器。 */
 function readModule(source, reader) {
   const header = /^(?:[ \t]*#[^\n]*\r?\n)*门禁域[ \t]+([^\s()]+)[ \t]*\r?\n托管案卷 1[ \t]*\r?\n/u.exec(
     source,
@@ -82,7 +84,9 @@ function text(value) {
 export function compileModule(source, reader) {
   const { domain, tree, audit } = readModule(source, reader);
   if (!identifier.test(domain)) throw Error("部门名称非法");
-  if (!/^模块(?:_\d+)?$/.test(tree[0])) throw Error("托管案卷的根须为模块声明");
+  const root = tree[0];
+  if (!/^模块(?:_\d+)?$/.test(root) && memberLayouts.get(root)?.family !== "模块")
+    throw Error("托管案卷的根须为模块声明");
   let calls = 0,
     assignments = 0;
   function emit(term, authorization) {
@@ -220,6 +224,14 @@ export function compileModule(source, reader) {
         return "throw " + all().join(" ") + ";";
       case "事故值":
         return "throw " + v(0);
+    }
+    const members = memberLayouts.get(op);
+    if (members) {
+      let next = 0;
+      const header = members.prefix.map(piece => piece === null ? v(next++) : piece);
+      const separator = members.family === "枚举" ? ", " : " ";
+      const body = a.slice(members.headCount).map(entry => emit(entry)).join(separator);
+      return [...header, body, ...members.suffix].filter(piece => piece.length > 0).join(" ");
     }
     if (!Object.hasOwn(layouts, op)) throw Error("未登记的托管句首 " + op);
     const layout = layouts[op];

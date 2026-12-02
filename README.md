@@ -94,7 +94,7 @@ node tools/flc.mjs --run build/借伞.flbc
 | [八部门自举编译器](language/bootstrap/README.md) | 八份正式编译源码都用自然行文写。读[调度原稿](language/bootstrap/driver.feilong)能看到它如何先请词法部门扫描本行，再交给语句部门分析。工作台点「编译自身」会打开这些原稿拼成的可执行程序。 |
 | [离线工作台](projects/workbench) | 主页面仅负责接收键盘输入并绘图，专用 Web Worker 运行编译器和虚拟机。双侧面板可看堆栈、寄存器、门禁、案卷和事务回执，也可以编辑源码、单步、导出字节码。 |
 | [地狱门禁贪吃蛇](projects/snake/snake.feilong) | 蛇身、食物、计分、反向拒绝、撞墙、事故归档和满盘结算都在这份肥龙语源码里。棋盘共 320 格，最后一颗也有验收回放，但通关不意味着下一局能免审。 |
-| [NesLab 桌面模拟器](projects/neslab/README.md) | 五份标准肥龙语案卷负责整数运算，CLR 托管源卷实现 CPU、PPU、APU、卡带、WinForms 与调试器，另附六部门托管前端和桌面后端。需 Windows、Node.js 和 .NET 10 SDK，可玩源码生成的内置演示卡；能开机不等于兼容全宇宙所有卡带。 |
+| [NesLab 桌面模拟器](projects/neslab/README.md) | 45 份自然中文肥龙语源稿涵盖 CPU、PPU、APU、卡带、WinForms、调试器、运行时门禁和六部门托管前端。可以从手柄选通时保存按键的两句源码读起。在 Windows 上用 Node.js 和 .NET 10 SDK 构建，就能玩源码生成的《星野航线》。 |
 | [命令行与构建工具](tools) | `flc.mjs` 负责编译、运行、查词和换词；`sync.mjs` 负责自举编译器并生成单页；`bench-compiler.mjs` 分别测编译蛇、编译自身和接近源码上限的耗时，测出耗时不代表已经优化到头。 |
 | [十一份可执行案卷](examples) | 从「天阴要不要带伞」一路办到 NMI 上升沿、优化重审和已交付输出的回滚。包含故意漏查和使用过期许可的退件样例，用于证明退件并非偶然。 |
 | [回归与语言规范](tests) | 回归覆盖语法、执行、跨域数据、事务、自举、满盘回放与真实浏览器，但全绿只能说明既有测试未报错。[白皮书](docs/WHITEPAPER.md) 收录 BNF、类型规则、错误字典及图灵完备性简证。 |

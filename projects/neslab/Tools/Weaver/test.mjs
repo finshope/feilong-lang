@@ -4,6 +4,9 @@ import {copyFile,mkdtemp,mkdir,writeFile,rm} from "node:fs/promises";
 import {execFileSync} from "node:child_process";
 import path from "node:path";
 import {fileURLToPath} from "node:url";
+import {compileNativeAudit} from "../../Compiler/runtime.mjs";
+import {profileSchema} from "../../Compiler/managed.mjs";
+import {createTypedReader} from "../../Compiler/typed-ir.mjs";
 const tool=fileURLToPath(new URL("./",import.meta.url));
 const root=path.resolve(tool,"../..");
 const obj=path.join(root,"obj");
@@ -43,8 +46,10 @@ try{
                 Console.WriteLine(NesLab.FeilongRuntime.NativeAudit.Report());
             }
         }`);
-    const native=path.join(root,"Compiler/NativeAudit.cs");
-    await writeFile(path.join(dir,"Test.csproj"),'<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><Nullable>enable</Nullable><EnableDefaultCompileItems>false</EnableDefaultCompileItems></PropertyGroup><ItemGroup><Compile Include="Entry.cs"/><Compile Include="woven/*.cs"/><Compile Include="'+native+'"/></ItemGroup></Project>');
+    const reader=await createTypedReader(profileSchema());
+    const runtime=await compileNativeAudit(reader);
+    await writeFile(path.join(dir,"NativeAudit.cs"),runtime.code);
+    await writeFile(path.join(dir,"Test.csproj"),'<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><Nullable>enable</Nullable><EnableDefaultCompileItems>false</EnableDefaultCompileItems></PropertyGroup><ItemGroup><Compile Include="Entry.cs"/><Compile Include="woven/*.cs"/><Compile Include="NativeAudit.cs"/></ItemGroup></Project>');
     run(["build","Test.csproj","-c","Release","--nologo","-v:q"]);
     const text=run([path.join(dir,"bin/Release/net10.0/Test.dll")]);
     assert.match(text,/^34\r?\n/);

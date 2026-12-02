@@ -5,6 +5,7 @@ import { join, relative, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { compileModule, profileSchema } from "./Compiler/managed.mjs";
 import { createTypedReader } from "./Compiler/typed-ir.mjs";
+import { compileNativeAudit } from "./Compiler/runtime.mjs";
 import { compileAlu } from "./Core/build-alu.mjs";
 const root = fileURLToPath(new URL("./", import.meta.url));
 const sources = join(root, "Sources"),
@@ -75,8 +76,13 @@ for await (const input of modules(sources)) {
   await writeFile(output, "// 来源部门：" + result.domain + "\n" + result.code + "\n");
 }
 await writeFile(join(raw, "Core", "CpuAlu.cs"), (await compileAlu()).cs);
+// 审计函数是所织入调用的终点。它和业务使用相同的前端，单独下发给 SDK，避免自审递归。
+const auditRuntime = await compileNativeAudit(reader);
+const runtimeDir = join(root, "obj/feilong/runtime");
+await mkdir(runtimeDir, { recursive: true });
+await writeFile(join(runtimeDir, "NativeAudit.cs"), auditRuntime.code + "\n");
 console.log(
-  `${domains.size} 个托管案卷，${calls} 个显式调用点，${assignments} 个赋值点，${verifiedTransfers} 笔编译数据移交；标准肥龙语 ALU 已编译。`,
+  `${domains.size} 个业务案卷及 1 个平台审计案卷，${calls + auditRuntime.calls} 个显式调用点，${assignments + auditRuntime.assignments} 个赋值点，${verifiedTransfers + auditRuntime.audit.dataTransfers} 笔编译数据移交；标准肥龙语 ALU 已编译。`,
 );
 const project = join(root, "Tools/Weaver/Weaver.csproj");
 dotnet(["build", project, "-c", "Release", "--nologo", "-v:q"]);
