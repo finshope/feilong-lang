@@ -215,3 +215,86 @@ test("自我介绍随算账归档签发，改稿、换词和 FLBC 重装保留�
     assert.equal(vm.initializationReceipt, null);
   }
 });
+
+test("开工段的引语按原稿顺序随归档签发，换词保留原话", () => {
+  const preface = "这不是一段普通文本，这是可执行的肥龙语。这段文本能作为肥龙语运行，不代表所有文本都是合法的肥龙语。";
+  const paragraphs = [
+    "先说两句。",
+    "  这笔账就算到这里。# @ 🐉；门禁 心跳（核验、审计）！请 存证 [99] 而是 8。  ",
+    "办完还得核验",
+  ];
+  const lead = `先打个招呼：“${paragraphs[0]}”`;
+  const firstQuote = `说到规矩 \t：“${paragraphs[1]}”`;
+  const lastQuote = `说句实话：“${paragraphs[2]}” 。`;
+  const opening = "开工时，请 存证 [23] 而是 4。";
+  const calculation = "请 记录指纹 余量 而是 4 / 探针(分母)。";
+  const closing = "这笔账就算到这里。";
+  const source = [preface, lead, opening + firstQuote + calculation, lastQuote + closing].join("\r\n");
+  const withoutInlineQuotes = [preface, lead, opening + calculation, closing].join("\r\n");
+  const instructions = Feilong.compile(withoutInlineQuotes).code.map(row => row.op);
+  const rewritten = FeilongWords.rewrite(source, 9182, vocabulary);
+  for (const [label, quote] of [["说到规矩", firstQuote], ["说句实话", lastQuote]]) {
+    assert.ok(rewritten.includes(quote.slice(label.length)));
+    assert.ok(!rewritten.includes(quote));
+  }
+
+  const onlyInlineQuotes = source.replace(lead + "\r\n", "");
+  const variants = [[source, paragraphs], [rewritten, paragraphs], [onlyInlineQuotes, paragraphs.slice(1)]];
+  for (const [draft, expectedParagraphs] of variants) {
+    const {artifact, program} = compiler.compile(draft, true);
+    assert.equal(artifact.source, draft);
+    for (const executable of [Feilong.compile(draft), program, loadBytecode(JSON.parse(JSON.stringify(artifact)))]) {
+      assert.deepEqual(executable.code.map(row => row.op), instructions);
+      const vm = new Feilong.VM(executable);
+      vm.begin("初始化", {分母: 2});
+      while (vm.active) {
+        assert.equal(vm.initializationReceipt, null);
+        vm.step();
+      }
+      assert.equal(vm.initializationReceipt.preface, preface);
+      assert.deepEqual(vm.initializationReceipt.paragraphs, expectedParagraphs);
+      assert.deepEqual({...vm.output}, {余量: 2});
+      assert.deepEqual([...vm.memory], [[23n, 4n]]);
+
+      vm.begin("初始化", {分母: 0});
+      assert.throws(() => {
+        while (vm.active) vm.step();
+      }, {code: "ArithmeticAuditError"});
+      assert.equal(vm.initializationReceipt, null);
+    }
+  }
+
+  const noPreface = [opening + firstQuote + calculation, closing].join("\r\n");
+  const afterClosing = [preface, lead, opening + calculation, closing + lastQuote].join("\r\n");
+  const badCalculation = source.replace("探针(分母)", "@");
+  const cases = [
+    [noPreface, "GateCheckFailedError", 1, "说到规矩"],
+    [afterClosing, "GateCheckFailedError", 4, "说句实话"],
+    [badCalculation, "LexicalEvidenceError", 3, "@。"],
+  ];
+  for (const [draft, code, line, token] of cases) {
+    const column = draft.split("\r\n")[line - 1].indexOf(token) + 1;
+    assert.throws(() => Feilong.compile(draft), {code, line, column});
+    assert.throws(() => compiler.compile(draft), {code, line, column});
+  }
+});
+
+test("记栏时可抄入单个具名读数，填写查询结果仍核对证据范围", () => {
+  const scan = "完整检索 校样 自 40 共 2 寻找 1。";
+  const source = [
+    "开工时，把「柜中余纸」记作八张，只记录本次盘点，还须另查纸的质量。",
+    "把「柜中余纸」记在「实际余纸」那一栏。",
+    scan,
+    "把 确认未见(校样) 记在「未见漏字」那一栏。",
+    "这笔账就算到这里。",
+  ].join("\n");
+  for (const compile of [Feilong.compile, text => compiler.compile(text).program]) {
+    for (const draft of [source, FeilongWords.rewrite(source, 42, vocabulary)]) {
+      const vm = new Feilong.VM(compile(draft));
+      finish(vm, "初始化");
+      assert.deepEqual({...vm.output}, {实际余纸: 8, 未见漏字: 1});
+    }
+    const partial = source.replace(scan, "局部检索 校样 自 40 共 2 先查 1 寻找 1。");
+    assert.throws(() => compile(partial), {code: "SilenceIsNotClearanceError"});
+  }
+});

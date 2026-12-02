@@ -802,7 +802,7 @@
     fail("请写明结果落在「记在名称那一栏」的哪一栏。", memo.start);
   }
 
-  /** 两种自然记栏句式统一发出原有输出指令，求值仍走原表达式解析器。 */
+  /** 抄数和计算都使用同一条输出指令，带括号的查询照原表达式语法核对。 */
   function calculation(words, operators, known, slots, fail) {
     const head = words[0];
     const asking = slots.find(head, "算算", "start");
@@ -838,8 +838,10 @@
       if (word.kind !== "word" || !operators.includes(word.text)) return false;
       return known.has(word.text) || (i > 0 && i + 1 < expr.length);
     });
-    if (!hasOperator && !splitJoinedOperation(expr, operators, fail) && !asking) {
-      fail("计算结果前须写明要做的运算。", expr[0]?.start ?? head.start);
+    const namedValue = expr.length === 1 && expr[0].kind === "name";
+    const query = expr[1]?.text === "(" && known.has(expr[0].text) && expr.at(-1).text === ")";
+    if (!namedValue && !query && !hasOperator && !splitJoinedOperation(expr, operators, fail) && !asking) {
+      fail("记栏时请用「」标出要抄的名称，或写明要查询或计算的式子。", expr[0]?.start ?? head.start);
     }
     const condition = expr.find(word => word.kind === "word" && !known.has(word.text) && CONDITIONAL.test(word.text));
     if (condition) fail("算式中发现条件或否定。请写成肥龙语表达式，或用「」标出名称。", condition.start);
@@ -909,7 +911,7 @@
     return {opening: head.start, closing};
   }
 
-  /** 自述的范围声明和正文属于案首。没有开工段时沿用独立自述的归档指令。 */
+  /** 范围声明放在案首。引语可穿插在业务句之间，按原文顺序随收账回执签发。 */
   function selfRequest(records, slots, known, canonical, proseCanonical, fail, eof) {
     const sentences = records.filter(record => record.words?.length && !record.declaration);
     const first = sentences[0]?.words[0];
@@ -932,30 +934,31 @@
       fail("自述申请须闭合在当前这段源码的单次运行范围。", site.start);
     }
     const preface = `${begin}。${end}。`;
-    const paragraphs = [];
-    let nextIndex = 2;
-    for (; sentences[nextIndex]?.words[0].kind === "paragraph"; nextIndex++) {
-      const record = sentences[nextIndex];
-      paragraphs.push(record.words[0].text);
-      record.words = [];
-    }
-    const next = sentences[nextIndex]?.words[0];
-    if (next) {
+    const body = sentences.slice(2);
+    const firstAction = body.find(record => record.words[0].kind !== "paragraph");
+    let business = null;
+    if (firstAction) {
+      business = oneShot(records, slots, known, canonical, fail, eof, firstAction);
+      if (!business) fail("自述中的第一条业务语句须以「开工时」开头。", firstAction.words[0].start);
       sentences[0].words = [];
       sentences[1].words = [];
-      const business = oneShot(records, slots, known, canonical, fail, eof, sentences[nextIndex]);
-      if (!business) {
-        fail("自述正文之后只可接一个「开工时」段。", next.start);
+    } else {
+      for (const [record, entry] of [[sentences[0], "初始化"], [sentences[1], "心跳"]]) {
+        const start = record.words[0].start;
+        const label = [piece("门禁", start, "word", true), piece(entry, start, "word", true)];
+        const end = [piece("证据链统一归档", start, "word", true)];
+        records.splice(records.indexOf(record), 1, {words: label, end: record.end}, {words: end, end: record.end});
       }
-      return {closing: business.closing, preface, paragraphs, business};
     }
-    const second = sentences[1].words[0];
-    for (const [record, site, entry] of [[sentences[0], first, "初始化"], [sentences[1], second, "心跳"]]) {
-      const label = [piece("门禁", site.start, "word", true), piece(entry, site.start, "word", true)];
-      const end = [piece("证据链统一归档", site.start, "word", true)];
-      records.splice(records.indexOf(record), 1, {words: label, end: record.end}, {words: end, end: record.end});
+    // 先核对收账位置，让写在收账之后的引语仍在原处报错，再从指令流中取走正文。
+    const paragraphs = [];
+    for (const record of body) {
+      const quote = record.words[0];
+      if (quote?.kind !== "paragraph") continue;
+      paragraphs.push(quote.text);
+      record.words = [];
     }
-    return {closing: first.start, preface, paragraphs, business: null};
+    return {closing: business?.closing ?? first.start, preface, paragraphs, business};
   }
 
   /** 自述案首逐行照录，引语标签是唯一可以换词的部分。 */
@@ -1103,7 +1106,7 @@
     const logical = introduction && !oneTime ? records : records.flatMap(record => {
       if (record.declaration || !record.words?.length) return [record];
       if (record.words[0].kind === "paragraph") {
-        fail("自述引语须写在自述范围声明之后、开工之前。", record.words[0].start);
+        fail("写引语前，请先写自述开场和本次运行的范围声明。", record.words[0].start);
       }
       const requested = request(record.words, known, slots);
       const styled = record.styled || requested.length !== record.words.length || requested[0] !== record.words[0] ||

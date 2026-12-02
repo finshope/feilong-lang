@@ -580,6 +580,48 @@ async function checkIntroduction(page, waitFor) {
     assert.match(updated.at(-1), /^初始化运行通过.*仅限本次/);
 }
 
+// 从印刷间的收账回执翻到两次试算的案卷，再按原文邀请修正第三张校样。
+async function checkPrintRoom(page, waitFor) {
+    await click(page, "label[for=tab-source]");
+    await selectExample(page, "肥龙语自我介绍·印刷间长篇.feilong");
+    const receipt = "document.getElementById('run-receipt')";
+    const settled = `!step.disabled && /初始化运行通过.*仅限本次/.test(${receipt}.textContent)`;
+    await waitFor(`${settled} && /^待补印\\s+1$/m.test(vars.textContent)`);
+    const draft = await page.js("source.value");
+    const speeches = Array.from(draft.matchAll(/^\S+?：“([^”]+)”[。]?$/gm), match => match[1]);
+    assert.ok(speeches.length > 1);
+    assert.match(speeches.at(-1), /\[42\].*漏印龙字.*字样齐全/);
+    const visible = (await page.js(`${receipt}.innerText`)).split("\n\n");
+    assert.deepEqual(visible.slice(1, -1), speeches);
+
+    const columns = ["初审试算", "复审试算", "实际余纸", "待补印", "首印字样合格", "补印后预计余纸"];
+    // 只取已经提交的端口值，避开同页的同名中间寄存器。
+    const readColumns = () => page.js(`(() => {
+        const outputs = vars.textContent.split("── 输出指纹 ──\\n")[1].trim().split("\\n");
+        const values = new Map(outputs.map(row => row.trim().split(/\\s+/)));
+        return ${JSON.stringify(columns)}.map(name => values.get(name));
+    })()`);
+    assert.deepEqual(await readColumns(), ["1", "1", "8", "1", "3", "7"]);
+
+    await click(page, "label[for=tab-cases]");
+    await selectCaseValue(page, "case-kind", "optimization");
+    const initial = await findVisibleCase(page, waitFor, /首印张数\s*=\s*0.*除零/);
+    assert.match(initial.detail, /保留基线/);
+    await click(page, "#case-children button");
+    const detail = "document.getElementById('case-detail').innerText";
+    await waitFor(`${detail}.includes('opt.nonzero')`);
+    const revision = await page.js(detail);
+    assert.match(revision, /首印张数\s*!=\s*0/);
+    assert.match(revision, /放量/);
+
+    await click(page, "label[for=tab-source]");
+    const corrected = draft.replace("「漏印龙字」写入 [42]", "「字样齐全」写入 [42]");
+    assert.notEqual(corrected, draft);
+    await edit(page, corrected);
+    await waitFor(`${settled} && /^待补印\\s+0$/m.test(vars.textContent)`);
+    assert.deepEqual(await readColumns(), ["1", "1", "8", "0", "4", "8"]);
+}
+
 // 主流程从真实 file:// 页面启动；游戏与调试状态取自窗口，下载则核查写盘后的实际字节码。
 async function exercise(page) {
     // 暂扣一次真实快照，直至下一份只续租回执送达；浏览器和 Worker 的时钟照常运行。
@@ -708,6 +750,7 @@ async function exercise(page) {
     await checkWordRewrite(page, waitFor);
     await checkProse(page, waitFor);
     await checkIntroduction(page, waitFor);
+    await checkPrintRoom(page, waitFor);
     assert.deepEqual(page.exceptions, []);
     assert.deepEqual(page.requests.filter(url => /^https?:/i.test(url)), []);
     assert.deepEqual(page.requests.filter(url => url.startsWith("file:") && url !== entry), []);
@@ -772,7 +815,7 @@ try {
     if (process.argv.includes("--bench-ui")) await benchmarkUI(connect(socket));
     else {
         await exercise(connect(socket));
-        console.log("Chrome 单文件 file:// 验收通过，零外部请求。已验证自编译、真实 FLBC 下载和重新执行、自我介绍归档，以及游戏、调试与窄屏回归。");
+        console.log("Chrome 单文件 file:// 验收通过，零外部请求。已验证自编译、真实 FLBC 下载和重新执行、自我介绍归档、印刷间重审及补印，以及游戏、调试与窄屏回归。");
     }
 } finally {
     socket?.close();
