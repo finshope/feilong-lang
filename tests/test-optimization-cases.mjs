@@ -31,13 +31,13 @@ test("未举证的同读常一在零处分叉，重审后后端真正收到带�
   const rulings=cases.list("optimization").map(x=>cases.describe(x.id));
   const refused=rulings.find(x=>x.detail.code==="opt.zero"), granted=rulings.find(x=>x.detail.code==="opt.nonzero");
   assert.equal(granted.parent,refused.id);
-  assert.equal(refused.explanation,"基线在 x = 0 时触发除零，候选返回 1。『恒为一』的放量申请已退回。");
+  assert.equal(refused.explanation,"基线在 被除数 = 0 时触发除零，候选返回 1。『恒为一』的放量申请已退回。");
   assert.equal(refused.detail.fixture.firstDifference,"异常");
-  assert.equal(refused.detail.fixture.input.x,"0");
+  assert.equal(refused.detail.fixture.input.被除数,"0");
   assert.equal(refused.detail.fixture.left.error,"ArithmeticAuditError");
   assert.equal(refused.detail.fixture.right.value,"1");
   for (const trace of [refused.detail.fixture.left,refused.detail.fixture.right]) {
-    assert.deepEqual(trace.events,["registers.x","registers.x"]);
+    assert.deepEqual(trace.events,["registers.被除数","registers.被除数"]);
     assert.equal(trace.gateReads,2);
     assert.equal(trace.gateChecks,22);
   }
@@ -46,7 +46,7 @@ test("未举证的同读常一在零处分叉，重审后后端真正收到带�
   assert.equal(granted.handoff.to,"后端编码");
   assert.ok(granted.handoff.revision > 0);
   assert.equal(granted.detail.mechanical,true);
-  assert.deepEqual(granted.detail.conditions,["x != 0"]);
+  assert.deepEqual(granted.detail.conditions,["被除数 != 0"]);
   assert.ok(granted.detail.fixtures.some(x=>!x.applicable && x.firstDifference==="异常"));
   const compiled = loadBytecode(result.artifact);
   assert.ok(compiled.code.some(row=>row.expr?.op==="/"));
@@ -63,7 +63,7 @@ test("宿主单步更改非零断言后的值，已编码快路径仍走原除�
   const vm=new Feilong.VM(result.program);
   vm.begin("心跳",{});
   vm.step(); vm.step();
-  vm.vars.set("x",0n);
+  vm.vars.set("被除数",0n);
   assert.throws(()=>vm.step(),{code:"ArithmeticAuditError"});
 });
 
@@ -94,13 +94,13 @@ test("不合法常量候选的首次值分叉归档，基线仍可执行", () =>
 });
 
 test("后端在签收前重写候选，即使等值重写也使裁定失效", () => {
-  const anchor="核验 [ 1190000 + 收案索引 ] 只能证明 编码选定的版本";
+  const anchor="核验 [ 1190000 + 送审索引 ] 只能证明 编码选定的版本";
   const altered=changed(anchor,"存证 [节点读址] 而是 [节点读址]\n"+anchor);
   assert.throws(()=>altered.compile(example),{code:"StaleRulingError"});
 });
 
 test("后端直接绕过裁定读取未经放量的候选，归档时拒绝产物", () => {
-  const anchor="核验 [ 1190000 + 收案索引 ] 只能证明 编码选定的版本";
+  const anchor="核验 [ 1190000 + 送审索引 ] 只能证明 编码选定的版本";
   const altered=changed(anchor,"证据链转交 编码选定的版本");
   assert.throws(()=>altered.compile(example),{code:"StaleRulingError"});
 });

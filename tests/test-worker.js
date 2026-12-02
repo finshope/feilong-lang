@@ -137,8 +137,9 @@ test("独立线程交接九份全文才走一格，第七份漏写本拍时拒�
   assert.equal(scene.frame, 0);
   assert.equal(scene.audit.permit.status, "已用印");
 
-  const original = "门禁 第七经手处\n转述 单格票 全文 本拍 若";
-  const missing = guest.replace(original, "门禁 第七经手处\n转述 单格票 全文 若");
+  const original = "接下来是「第七经手处」。\n本拍照录";
+  const missing = guest.replace(original, original.replace("本拍照录","照录"));
+  assert.notEqual(missing, guest);
   const refusal = await request(isolatedWorker(t), {type: "load", source: missing, paused: true});
   assert.equal(refusal.type, "fault");
   assert.equal(refusal.code, "VerbatimObjectionError");

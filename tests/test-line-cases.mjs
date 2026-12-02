@@ -5,13 +5,14 @@ import {readFile} from "node:fs/promises";
 import {rebuild,loadBytecode} from "../language/bootstrap/node.mjs";
 
 const mixed = (await readFile(new URL("../examples/NMI逐拍举证.feilong",import.meta.url),"utf8")).replaceAll("\r\n","\n");
-// 变异反例定位规范词；第一项实际编译、装载并运行混写原文。
-const source = mixed.replace(/#[^\n]*|dry-run|[\p{L}_][\p{L}\p{N}_]*/gu, word => FeilongWords.canonical(word));
+// 变异反例定位规范词；第一项实际编译、装载并运行叙述原文。
+const source = FeilongProse.read(mixed).text
+  .replace(/#[^\n]*|dry-run|[\p{L}_][\p{L}\p{N}_]*/gu, word => FeilongWords.canonical(word));
 const compiler = (await rebuild()).compiler;
 const sign = source.split("\n").find(line => line.startsWith("签发边沿票"));
 const relay = source.split("\n").find(line => line.startsWith("逐级转签"));
 const use = source.split("\n").find(line => line.startsWith("核销边沿票"));
-const scenarios = source.replace("拍序 % 4 != 3","探针(level)");
+const scenarios = source.replace(/拍序 % 4 (?:!=|不等于) 3/u,"探针(level)");
 const gate = label => ["审计围栏",...Feilong.gateActions,"进行 dry-run 以检验一致性","先灰度再放量 "+label].join("\n");
 
 /** 用自编译产物的磁盘格式回装，与 CLI 使用同一个入口。 */
@@ -54,6 +55,17 @@ test("高、高、低、高的真实总线案卷经过三级，四拍产生三�
   assert.equal(vm.flow.summary().dataChecks,vm.flow.summary().dataTransfers*11);
 });
 
+test("自然句可混用十一道关的登记别称，逐关次序和实测结果保持一致", () => {
+  const variant = mixed.replace("依次过核验、探针、检查、审计、评估、冻结、快照、哈希、夹具、门禁、回滚",
+    "依次过核对、探针、检查、稽核、评估、冻结、现场留影、哈希、夹具、关卡、回退现场");
+  assert.notEqual(variant, mixed);
+  const vm = machine(variant);
+  const statuses = Array.from({length: 4}, () => tick(vm).status);
+  assert.deepEqual(statuses, ["待补证", "已证伪", "已证伪", "已证实"]);
+  assert.equal(vm.output.latched, 1);
+  assert.equal(vm.audit.gateChecks, vm.audit.calls * 11);
+});
+
 test("断拍不能充当相邻证据，封存的前一拍经查档可以在同一案件中重审", () => {
   let text = scenarios.replace("只能证明 电平卷","核验 探针(skip) 只能证明 不采集\n只能证明 电平卷")
     .replace("\n门禁域 总线","\n门禁 不采集\n复核完毕\n\n门禁域 总线");
@@ -74,6 +86,8 @@ test("断拍不能充当相邻证据，封存的前一拍经查档可以在同�
 });
 
 test("每个不确定调用点须交代去向；电平不能直接签票，转签不得扩大用途或写范围", () => {
+  refuses(mixed.replace("，缺证就「延期」", ""), {code:"GateCheckFailedError"});
+  refuses(mixed.replace("探针、检查", "检查、探针"), {code:"GateCheckFailedError"});
   for (const line of [sign,relay,use]) refuses(source.replace(line,line.replace(" 待补证则 延期","")),/待补证则|句型/);
   refuses(source.replace("相邻两拍 待补证则 延期","相邻两拍 待补证则 猜测"),/待补证/);
   refuses(source.replace("原票 依据 边沿卷","原票 依据 电平卷"),/你证明了线路当前是高的/);

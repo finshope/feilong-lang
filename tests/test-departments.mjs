@@ -45,7 +45,7 @@ test("语义部门在宿主解码之前完成静态名字、证据作用域与�
   for (const [lines, code] of cases) assert.throws(() => compile(fixture(lines)), {code});
 });
 
-test("优化后常量树变为一个立即数，原行费用不减，错误及其源码列号保持", () => {
+test("优化后常量树变为一个立即数，执行成本和报错列号沿用原指令", () => {
   const source = fixture(["记录指纹 计算 而是 (6 + 1) * (9 - 3)"]);
   const result = compile(source);
   const original = Feilong.compile(source);

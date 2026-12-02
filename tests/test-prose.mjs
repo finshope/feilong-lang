@@ -64,7 +64,7 @@ test("同一收货案卷在自然行文、普通写法与 FLBC 重装后同样�
 });
 
 test("命中初查时从同一门禁转交，已登记的原有名字保留末尾语气字", () => {
-  const early = mixed.replace("[24]", "[20]");
+  const early = mixed.replace("第二十四格", "第二十格");
   for (const program of [Feilong.compile(early), compiler.compile(early).program]) {
     const vm = runDocket(program);
     assert.equal(vm.output.发现少件, 1);
@@ -80,13 +80,13 @@ test("命中初查时从同一门禁转交，已登记的原有名字保留末�
 });
 
 test("否定操作、未知命令前缀和不完整的局部检索都会退件", () => {
-  const command = "请 存证 [24] 而是 1。";
-  for (const replacement of ["不要 存证 [24] 而是 1。", "大概 存证 [24] 而是 1。", "请勿 存证 [24] 而是 1。"]) {
+  const command = "把一写进第二十四格。";
+  for (const replacement of ["不要把一写进第二十四格。", "大概把一写进第二十四格。", "请勿把一写进第二十四格。"]) {
     const invalid = mixed.replace(command, replacement);
     assert.throws(() => Feilong.compile(invalid));
     assert.throws(() => compiler.compile(invalid));
   }
-  const falseClearance = mixed.replace("确认未见(全区复核)", "确认未见(收货抽样)");
+  const falseClearance = mixed.replace("「全区复核」确认没找到所查值", "「收货抽样」确认没找到所查值");
   assert.throws(() => Feilong.compile(falseClearance), {code: "SilenceIsNotClearanceError"});
   assert.throws(() => compiler.compile(falseClearance), {code: "SilenceIsNotClearanceError"});
   const unbounded = mixed.replace("，也不说明货款已经结清", "");
@@ -96,7 +96,7 @@ test("否定操作、未知命令前缀和不完整的局部检索都会退件",
 
 test("同行第二句及逗号续行的错误列均指向 CRLF 原文", () => {
   for (const fault of ["请 存证 [24] 而是 1；现在，请 存证 [20] 而是 @。", "请 存证 [24] 而是 1，\r\n    + @。"]) {
-    const source = mixed.replace("请 存证 [24] 而是 1。", fault);
+    const source = mixed.replace("把一写进第二十四格。", fault);
     const lines = source.split("\r\n");
     const row = lines.findIndex(line => line.includes("@"));
     const expected = {code: "LexicalEvidenceError", line: row + 1, column: lines[row].indexOf("@") + 1};

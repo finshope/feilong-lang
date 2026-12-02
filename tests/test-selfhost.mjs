@@ -37,22 +37,46 @@ test("种子独立重建达到 Stage1/Stage2 固定点，本地生成的种子�
   assert.deepEqual(FeilongKernel.image(build.compiler.compile(source).program), build.image);
 });
 
-test("八份中文原稿逐行对应定义、随记或实际语句，单值条件具备谓语", async () => {
+test("八份中文原稿各有篇名，正文逐行参与编译，单值条件具备谓语", async () => {
   const source = await compilerSource();
   const lines = source.split("\n");
   const prose = FeilongProse.read(source, vocabulary);
+  assert.doesNotMatch(source, /[A-Za-z#：:〈〉()（）]|^[ \t]+\S/mu);
+  assert.equal(prose.titles.length, 8);
+  assert.equal(new Set(prose.titles.map(heading => heading.text)).size, 8);
+  const titleLines = new Set(prose.titles.map(heading => heading.line));
   const executableLines = new Set();
   for (const [index, logical] of prose.text.split("\n").entries()) {
     if (!logical.startsWith("#")) executableLines.add(prose.point(index + 1, 1).line);
   }
-  const definitions = FeilongWords.forms("下文所说的");
+  const definitions = [...FeilongWords.forms("下文所说的"), "这里说的", "所谓", "要算出"];
   const notes = FeilongWords.forms("旁白");
   const names = new Set();
   for (const [index, text] of lines.entries()) {
     const sentence = text.trim();
     if (!sentence) continue;
+    if (titleLines.has(index + 1)) {
+      assert.match(sentence, /^《[^《》]+》$/u);
+      continue;
+    }
     assert.ok(sentence.endsWith("。"), "部门原稿缺句号：" + sentence);
     if (notes.some(note => sentence.startsWith(note + "："))) continue;
+    const ledger = /^账本的第([0-9]+)格是「([^」]+)」栏。$/u.exec(sentence);
+    if (ledger) {
+      assert.ok(prose.text.includes(`[ ${ledger[1]} ]`), "账栏没有对应到数字格址：" + sentence);
+      assert.ok(!prose.text.includes("「" + ledger[2] + "」栏"), "账栏没有归约：" + sentence);
+      continue;
+    }
+    if (sentence === "本段的记数只在这次运算中有效，其他用途另行核对。") {
+      assert.ok(prose.text.includes("且不代表 本次计算以后 且不能推出 本段以外的用途"));
+      continue;
+    }
+    if (sentence.startsWith("本部门交件前要过十一道关，依次是")) {
+      const actions = sentence.split("，")[1].replace("依次是", "").split("、");
+      assert.equal(actions.length, 11);
+      assert.ok(prose.text.includes("审计围栏\n" + actions.join("\n")));
+      continue;
+    }
     if (definitions.some(head => sentence.startsWith(head + "「"))) {
       names.add(sentence.match(/「([^」]+)」/u)[1]);
       continue;
@@ -115,7 +139,9 @@ test("物理编译源段不可并域，实际编译按物理行、表达式与�
 test("部门原件共用文件头别称，仍须各自独占一个实际域", async () => {
   const parts = await departmentSources();
   parts[0] = "随记：先说明称呼。\n别称 轮值科室 = 本部门负责\n" + parts[0];
-  parts[3] = "另作 经手单位 = 轮值科室\n" + parts[3].replace(/^[^\r\n]+/u, "经手单位「表达式解析」。");
+  const domainIntro = /^.*这部分工作由「表达式解析」负责。$/mu;
+  assert.match(parts[3], domainIntro);
+  parts[3] = "另作 经手单位 = 轮值科室\n" + parts[3].replace(domainIntro, "经手单位「表达式解析」。");
   const source = joinCompilerUnits(parts);
   assert.ok(source.startsWith("别称 轮值科室 = 本部门负责\n另作 经手单位 = 轮值科室\n"));
   assert.equal(compiler.compile(source).program.code[0].domain, "编译调度");
@@ -197,6 +223,7 @@ test("引导与自举入口对 Unicode、括号、前缀操作、优先级、行
 test("编译期同类退件覆盖词法和结构、门禁跳转、声明外推、调用围栏与证据类型", () => {
   const cases = [
     [initial(["存证 [0] 而是 @"]), "LexicalEvidenceError"],
+    ...["=", "&", "|"].map(symbol => [initial(["存证 [0] 而是 1 " + symbol + " 2"]), "LexicalEvidenceError"]),
     [initial(["存证 [0] 而是 1 +"]), "GateCheckFailedError"],
     [initial(["门禁 初始化"]), "GateCheckFailedError"],
     [initial(["核验 1 只能证明 未登记"]), "GateCheckFailedError"],

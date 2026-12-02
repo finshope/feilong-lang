@@ -1,4 +1,8 @@
-// 肥龙语行文层。将明确的句界、旁白和自然句式转成旧编译器接收的逻辑行。
+// 肥龙语行文层。将明确的句界、旁白和自然句式转成整数前端接收的逻辑行。
+if (typeof module === "object" && module.exports) {
+  require("./reading-expressions.js");
+  require("./case-sentences.js");
+}
 (() => {
   "use strict";
 
@@ -112,8 +116,9 @@
   }
 
   /** 将物理文本切成逻辑句，保留注释及原始偏移。只有句末逗号能跨行续写。 */
-  function sentences(lines, locate, protectedRanges, known, proseCanonical, rewriteTerms) {
+  function sentences(lines, locate, protectedRanges, known, proseCanonical, rewriteTerms, titles) {
     const records = [];
+    const caseScope = new Map();
     let words = [];
     let comments = [];
     let groups = [];
@@ -128,10 +133,64 @@
     }
 
     for (const {text, start} of lines) {
+      if (!words.length) {
+        const title = FeilongReading.articleTitle.exec(text);
+        if (title) {
+          titles.push({text:title[1], ...locate(start)});
+          protectedRanges.push([start, start + text.length]);
+          continue;
+        }
+        const list = /^\s*(?:本部门交件前要过十一道关，依次是([^，。]+)，最后预演一次，核对结果|本部门交件时依次办理([^，。]+)，再做一次一致性预演)。\s*$/u.exec(text);
+        if (list) {
+          const names = list[1] ?? list[2];
+          const first = start + text.indexOf(names);
+          let next = first;
+          const signatures = names.split("、").map(word => {
+            const action = piece(word, next);
+            next += word.length + 1;
+            return action;
+          });
+          records.push({callAgreement:signatures,end:start+text.length});
+          protectedRanges.push([start,start+text.length]);
+          continue;
+        }
+        const useList = /^\s*(?:核对清单并预演后，开始「([^」]+)」|照这张清单办好交接，请「([^」]+)」接手)。\s*$/u.exec(text);
+        if (useList) {
+          const open = start + text.length - text.trimStart().length;
+          const destination = piece(useList[1] ?? useList[2], start + text.indexOf("「") + 1, "name");
+          records.push({useList:piece("审计围栏",open), destination,end:start + text.length});
+          protectedRanges.push([start,start+text.length]);
+          continue;
+        }
+      }
+      if (!words.length && ["本段的记数只在这次运算中有效，其他用途另行核对。","往下记的数只在本次计算中有效，用途也限于本段。"].includes(text.trim())) {
+        records.push({writeAgreement:true, end:start + text.length});
+        protectedRanges.push([start,start + text.length]);
+        continue;
+      }
       if (FeilongWords.isDeclaration(text)) {
         const heading = text.trimStart();
         records.push({words: [piece(heading, start + text.length - heading.length)], end: start + text.length, declaration: true});
         continue;
+      }
+      if (!words.length && proseCanonical(text.trim().replace(/。$/u,"")) !== "本段办结") {
+        const action = FeiCaseSentences.read(text, start, caseScope);
+        if (action) {
+          const rows = Array.isArray(action) ? action : [action];
+          records.push(...rows);
+          // 句子骨架和名字按原稿照录，算式与门禁保留可独立换词的实际位置。
+          const liveWords = rows.flatMap(row => row.words).filter(word => !word.generated &&
+            text.slice(word.start-start,word.start-start+word.text.length) === word.text &&
+            !text.slice(0,word.start-start).endsWith("「") && FeilongWords.lookup(word.text).length);
+          let cursor = start;
+          for (const word of liveWords.sort((a,b) => a.start-b.start)) {
+            if (word.start < cursor) continue;
+            if (word.start > cursor) protectedRanges.push([cursor,word.start]);
+            cursor = word.start + word.text.length;
+          }
+          if (cursor < start + text.length) protectedRanges.push([cursor,start+text.length]);
+          continue;
+        }
       }
       /** 从本行局部位置发出词法诊断。 */
       const fail = (message, index) => problem("LexicalEvidenceError", message, locate(start + index));
@@ -254,7 +313,12 @@
       rewriteTerms.push([word.start, word.start + word.text.length, connective.get(op), op]);
       return word.text === op ? word : keyword(op, word);
     }
-    return {find, use, infix, infixMeaning};
+    return {find, use, infix, infixMeaning, writeAgreement:false};
+  }
+
+  /** 把本段明示的有效期和用途附到每一处自然记账动作。 */
+  function scopedBounds(at) {
+    return ["但不能据此定案", "且不代表", "本次计算以后", "且不能推出", "本段以外的用途"].map(word => keyword(word, at));
   }
 
   /** 用原触发词坐标生成原编译器的操作词。 */
@@ -578,6 +642,23 @@
     return {spelling, number: joined[2], numberOffset: lead.length, decoration: marker, tail: ending};
   }
 
+  /** 用作主语的账目也能说明初值或新值，仍由同一套赋值和范围检查接手。 */
+  function subjectAssignment(words) {
+    const [subject, verb] = words;
+    if (subject?.kind !== "name" || verb?.kind !== "word") return words;
+    const count = /^从([零一二三四五六七八九十两0-9]+)起算$/u.exec(verb.text);
+    if (count) {
+      const value = piece(count[1], verb.start + 1, /^\d/u.test(count[1]) ? "number" : "word");
+      return [keyword("把", subject), subject, keyword("记作", verb), value, ...words.slice(2)];
+    }
+    const predicate = /^(暂取|此时取|起初是)/u.exec(verb.text);
+    if (!predicate) return words;
+    const value = verb.text.slice(predicate[0].length);
+    const rest = words.slice(2);
+    if (value) rest.unshift(piece(value, verb.start + predicate[0].length, /^\d/u.test(value) ? "number" : "word"));
+    return [keyword("把", subject), subject, keyword("记作", verb), ...rest];
+  }
+
   /** 翻译记账句式；两个明确的自然边界分别保留，缺项仍由原有边界门禁拒绝。 */
   function assignment(words, slots, canonical, fail) {
     const [head, name, verb] = words;
@@ -596,10 +677,21 @@
     }
     if (head?.kind !== "word" || head.text !== "把") return words;
     if (!name || !NAME.test(name.text)) fail("请用「名称」指定要记账的变量。", name?.start ?? head.start);
-    const advance = find(verb, "推进");
+    if (verb?.text === "加一" || verb?.text === "减一") {
+      const op = verb.text === "加一" ? "+" : "-";
+      return assigned(head, name, verb, [name, keyword(op,verb),piece("1",verb.start,"number",true)], words.slice(3), slots, canonical, fail);
+    }
+    const advance = find(verb, "推进", "start");
     if (advance) {
-      use(advance);
-      return assigned(head, name, verb, [name, keyword("+", verb)], words.slice(3), slots, canonical, fail);
+      const length = use(advance);
+      const operands = [name, keyword("+", verb)];
+      if (length < verb.text.length) {
+        const amount = piece(verb.text.slice(length), verb.start + length);
+        const count = naturalNumber(amount, fail);
+        if (count === amount) fail("「推进」后请写明距离或个数。", amount.start);
+        operands.push(count);
+      }
+      return assigned(head, name, verb, operands, words.slice(3), slots, canonical, fail);
     }
     const book = find(verb, "记作", "start");
     if (!book) fail("记账名称后须使用「记作」。", verb?.start ?? name.start);
@@ -720,8 +812,9 @@
     const boundary = word => canonical(word.text) === "但不能据此定案";
     const lastRow = rows.at(-1);
     const index = lastRow.findIndex(boundary);
-    if (index < 0) fail("连写的各笔赋值须在句末共同写明两项不同的限定。", end);
-    const shared = lastRow.slice(index);
+    if (index < 0 && !slots.writeAgreement) fail("连写的各笔赋值须在句末共同写明两项不同的限定。", end);
+    const shared = index < 0 ? scopedBounds(lastRow[0]) : lastRow.slice(index);
+    if (index < 0) lastRow.push(...shared);
     if (shared.length * rows.length > limits.source) quota("共同限定展开后超过源码上限。", end);
     for (const row of rows.slice(0, -1)) {
       const early = row.find(boundary);
@@ -1055,19 +1148,26 @@
   }
 
   /** 未使用行文写法时返回 null，由原入口完整处理；行文原件和归约结果都受配额约束。 */
-  function read(source, vocabulary) {
-    if (source.length > limits.source) problem("QuotaError", "案卷超过源码长度上限。", {line: 1, column: 1});
-    if (!hasCandidate(source)) return null;
-    const lines = source.split(/\r\n|\r|\n/).map(text => ({text, start: 0}));
+  function read(original, vocabulary) {
+    if (original.length > limits.source) problem("QuotaError", "案卷超过源码长度上限。", {line: 1, column: 1});
+    if (!hasCandidate(original)) return null;
+    const originalLines = original.split(/\r\n|\r|\n/).map(text => ({text, start:0}));
+    const originalPosition = locateLines(original, originalLines);
+    const reading = FeilongReading.prepare(original, limits.source,
+      (code, detail, offset) => problem(code, detail, originalPosition(offset)));
+    const source = reading ? reading.text : original;
+    const lines = reading ? source.split(/\r\n|\r|\n/).map(text => ({text, start:0})) : originalLines;
     const {canonical, custom, forms, proseCanonical, headers} = vocabularyFor(lines, vocabulary);
     if (!lines.some(({text}) => usesProse(text, canonical, forms, proseCanonical))) return null;
     if (lines.length > limits.lines) problem("QuotaError", "案卷超过物理行数上限。", {line: 1, column: 1});
-    const locate = locateLines(source, lines);
+    if (reading) locateLines(source, lines);
+    const locate = reading ? pos => originalPosition(reading.offset(pos)) : originalPosition;
     let protectedRanges = [];
     const known = new Set([...FeilongWords.groups.flat(), ...Object.keys(vocabulary ?? {}), ...(custom?.keys() ?? [])]);
     const rewriteTerms = [];
     const slots = proseSlots(forms, rewriteTerms, canonical, proseCanonical);
-    const records = sentences(lines, locate, protectedRanges, known, proseCanonical, rewriteTerms);
+    const titles = [];
+    const records = sentences(lines, locate, protectedRanges, known, proseCanonical, rewriteTerms, titles);
     if (headers.size) {
       const firstBody = records.find(record => record.words?.length && !record.declaration);
       const lateHeader = firstBody && records.find(record => record.declaration && record.words[0].start > firstBody.words[0].start);
@@ -1103,7 +1203,29 @@
       }
       protectedRanges = protectPreface(lines, protectedRanges, rewriteTerms, oneTime?.opening ?? source.length);
     }
+    let callAgreement;
     const logical = introduction && !oneTime ? records : records.flatMap(record => {
+      if (record.callAgreement) {
+        const list = record.callAgreement;
+        for (let i = 0; i < gateActions.length; i++) {
+          if (!list[i] || canonical(list[i].text) !== gateActions[i]) fail("交接清单第 " + (i + 1) + " 项应是「" + gateActions[i] + "」。", list[i]?.start ?? record.end);
+        }
+        if (list.length !== gateActions.length) fail("回滚办完后就该预演了，清单里多写了一项。",list[gateActions.length].start);
+        callAgreement = list;
+        return [];
+      }
+      if (record.useList) {
+        if (!callAgreement) fail("这个部门还没有登记交接清单。",record.useList.start);
+        const here = record.useList;
+        const rows = [[here], ...callAgreement.map(action => [keyword(action.text,here)]),
+          ["进行","dry-run","以检验一致性"].map(word => keyword(word,here)),
+          [keyword("先灰度再放量",here),record.destination]];
+        return rows.map(words => ({words,end:record.end}));
+      }
+      if (record.writeAgreement) {
+        slots.writeAgreement = true;
+        return [];
+      }
       if (record.declaration || !record.words?.length) return [record];
       if (record.words[0].kind === "paragraph") {
         fail("写引语前，请先写自述开场和本次运行的范围声明。", record.words[0].start);
@@ -1111,14 +1233,19 @@
       const requested = request(record.words, known, slots);
       const styled = record.styled || requested.length !== record.words.length || requested[0] !== record.words[0] ||
         requested.some(word => word.kind === "comma" || word.kind === "name");
-      const finished = ending(requested, known, canonical, styled, slots);
+      const sentence = ending(requested, known, canonical, styled, slots);
+      const finished = subjectAssignment(sentence);
       if (!finished.length) fail("请求句缺少可执行语句。", record.end);
       if (defineCondition(finished, record.end, slots, conditions, known, canonical, fail, quota)) return [];
       const coordinated = coordinatedAssignments(finished, record.end, slots, known, canonical, fail, quota);
       if (coordinated) return coordinated.map(words => ({words, end: record.end}));
       const proceedingsLines = proceedings(finished, record, slots, canonical, conditions, fail);
       const words = proceedingsLines?.[0] ?? finished.filter(word => word.kind !== "comma");
-      if (canonical(words[0].text) === "门禁域") conditions.local.clear();
+      if (canonical(words[0].text) === "门禁域") {
+        conditions.local.clear();
+        slots.writeAgreement = false;
+        callAgreement = undefined;
+      }
       if (oneTime && !record.generatedEntry && ["门禁", "门禁域"].includes(canonical(words[0].text))) {
         fail("开工段使用本次业务入口，不能另外声明门禁或门禁域。", words[0].start);
       }
@@ -1127,14 +1254,42 @@
       if (words[0].kind === "word" && !known.has(words[0].text)) {
         const booked = bookWords(words, known, slots);
         body = calculation(booked, operators, known, slots, fail);
-        if (body === booked) body = assignment(booked, slots, canonical, fail);
+        if (body === booked) {
+          body = assignment(booked, slots, canonical, fail);
+          if (body !== booked && !body.some(word => canonical(word.text) === "但不能据此定案")) {
+            if (slots.writeAgreement) body.push(...scopedBounds(body[0]));
+            else if (finished !== sentence) {
+              problem("ExtrapolationPanic", "这笔记数缺少本次运算和用途两项限定。", locate(body[0].start));
+            }
+          }
+        }
       }
       record.words = scan(body, slots, canonical, fail);
       return [record];
     });
     const {text, offsets} = render(logical, locate);
+    if (reading) {
+      // 合并同一原句的保护区，排除由展开词产生的空区间和重叠的同义改写位置。
+      const mapped = protectedRanges.map(([a,b]) => [reading.offset(a),reading.offset(b)]);
+      protectedRanges = [];
+      for (const range of mapped.concat(reading.protectedRanges).sort((a,b) => a[0]-b[0])) {
+        if (range[0] === range[1]) continue;
+        const previous = protectedRanges.at(-1);
+        if (previous && range[0] <= previous[1]) previous[1] = Math.max(previous[1],range[1]);
+        else protectedRanges.push(range);
+      }
+      const terms = rewriteTerms.map(([a,b,...term]) => [reading.offset(a),reading.offset(b),...term]);
+      terms.sort((a,b) => a[0]-b[0]);
+      let protection = 0;
+      rewriteTerms.length = 0;
+      for (const term of terms) {
+        if (term[0] >= term[1]) continue;
+        while (protection < protectedRanges.length && protectedRanges[protection][1] <= term[0]) protection++;
+        if (protection === protectedRanges.length || protectedRanges[protection][0] >= term[1]) rewriteTerms.push(term);
+      }
+    }
     return {
-      source, text, selfReport, protectedRanges, rewriteTerms,
+      source:original, text, selfReport, titles, protectedRanges, rewriteTerms,
       /** 将逻辑行中的坐标还原为物理行列。末尾哨兵指向原句界。 */
       point(line, column) {
         const spans = offsets[line - 1];

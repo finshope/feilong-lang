@@ -191,8 +191,8 @@ async function checkDocket(page, waitFor) {
 async function checkExamples(page, waitFor) {
     await click(page, "label[for=tab-source]");
     await selectExample(page, "雨区复勘.feilong");
-    await waitFor("!step.disabled && vars.textContent.includes('复勘命中')");
-    assert.ok(await page.js("/复勘命中\\s+1/.test(vars.textContent) && /全区未见\\s+0/.test(vars.textContent)"));
+    await waitFor("!step.disabled && vars.textContent.includes('补查发现降雨')");
+    assert.ok(await page.js("/补查发现降雨\\s+1/.test(vars.textContent) && /六站都未报告降雨\\s+0/.test(vars.textContent)"));
     assert.match(await page.js("document.getElementById('evidence-report').textContent"), /6\/6.*已发现.*解除/);
     await selectExample(page, "退件·漏查第七格.feilong");
     await waitFor("play.disabled && diagnostic.textContent.includes('SilenceIsNotClearanceError')");
@@ -202,9 +202,10 @@ async function checkExamples(page, waitFor) {
     await waitFor("play.disabled && diagnostic.textContent.includes('RenamingIsNotReinspectionError')");
     await selectExample(page, "九次转述只走一格.feilong");
     await waitFor("!step.disabled && document.getElementById('total-copies').textContent === '9 份'");
-    assert.ok(await page.js("/已移动格数\\s+1/.test(vars.textContent) && /已转述份数\\s+9/.test(vars.textContent)"));
+    assert.ok(await page.js("/已移动格数\\s+1/.test(vars.textContent) && /文书总份数\\s+9/.test(vars.textContent)"));
     const nine = await page.js("source.value");
-    const missingSeventh = nine.replace("门禁 第七经手处\n转述 单格票 全文 本拍", "门禁 第七经手处\n转述 单格票 全文");
+    const seventh = "接下来是「第七经手处」。\n本拍照录";
+    const missingSeventh = nine.replace(seventh, seventh.replace("本拍照录","照录"));
     assert.notEqual(nine, missingSeventh);
     await edit(page, missingSeventh);
     await waitFor("play.disabled && diagnostic.textContent.includes('VerbatimObjectionError')");
@@ -430,7 +431,7 @@ async function checkCasebooks(page, waitFor) {
     await waitFor("!step.disabled");
     await click(page, "label[for=tab-cases]");
     await selectCaseValue(page, "case-kind", "optimization");
-    const refused = await findVisibleCase(page,waitFor,/基线在 x = 0 时触发除零，候选返回 1。『恒为一』的放量申请已退回。/);
+    const refused = await findVisibleCase(page,waitFor,/基线在 被除数 = 0 时触发除零，候选返回 1。『恒为一』的放量申请已退回。/);
     assert.match(refused.detail, /签发部门[\s\S]*代码优化/);
     await click(page,"#case-children button");
     await waitFor("document.getElementById('case-detail').innerText.includes('opt.nonzero')");
@@ -502,7 +503,8 @@ async function checkProse(page, waitFor) {
     }
     assert.deepEqual({...vm.output}, {发现少件: 1, 货物齐全: 0, 本次盘点: 4});
 
-    const bad = source.replace("[24] 而是 1", "[24] 而是 @");
+    const bad = source.replace("把一写进第二十四格", "把 @ 写进第二十四格");
+    assert.notEqual(bad, source);
     const lines = bad.split("\n");
     const row = lines.findIndex(line => line.includes("@"));
     const place = `L${row + 1}:${lines[row].indexOf("@") + 1}`;
@@ -590,7 +592,7 @@ async function checkPrintRoom(page, waitFor) {
     const draft = await page.js("source.value");
     const speeches = Array.from(draft.matchAll(/^\S+?：“([^”]+)”[。]?$/gm), match => match[1]);
     assert.ok(speeches.length > 1);
-    assert.match(speeches.at(-1), /\[42\].*漏印龙字.*字样齐全/);
+    assert.match(speeches.at(-1), /第 42 格.*漏印龙字.*字样齐全/);
     const visible = (await page.js(`${receipt}.innerText`)).split("\n\n");
     assert.deepEqual(visible.slice(1, -1), speeches);
 
@@ -615,7 +617,7 @@ async function checkPrintRoom(page, waitFor) {
     assert.match(revision, /放量/);
 
     await click(page, "label[for=tab-source]");
-    const corrected = draft.replace("「漏印龙字」写入 [42]", "「字样齐全」写入 [42]");
+    const corrected = draft.replace("「漏印龙字」写入第42格", "「字样齐全」写入第42格");
     assert.notEqual(corrected, draft);
     await edit(page, corrected);
     await waitFor(`${settled} && /^待补印\\s+0$/m.test(vars.textContent)`);
