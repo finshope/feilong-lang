@@ -11,7 +11,7 @@ globalThis.installFeilong = function installFeilong() {
 
   // 浏览器执行配置。位宽按绝对值计，work 是每回调的指令和表达式节点总数。
   const limits = Object.freeze({
-    ...FeilongProse.limits, tokens: 96, digits: 78, bits: 256,
+    ...FeilongProse.limits,
     steps: 16384, work: 65536, cells: 16384, calls: 64, scanCells: 512,
   });
   const magnitudeLimit = 1n << BigInt(limits.bits);

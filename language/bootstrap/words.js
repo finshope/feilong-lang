@@ -163,9 +163,9 @@ dry-run 空跑 试运行 预演
 写入 存入 录入
 范围不含 范围排除 这不代表
 本段办结 这一段办完 此段办结
-本次交接逐项办理 交接前逐项核对 交接依序核验
-先试行 先预演 先试办
-核对一致性 验证是否一致 复核一致性
+本次交接逐项办理 交接前逐项核对 交接依序核验 本次交接要办以下十一项手续
+先试行 先预演 先试办 先作一次预演
+核对一致性 验证是否一致 复核一致性 核对结果是否一致
 再交给 随后移交 接着交给
 如果 若 倘若 假如
 请 请先 烦请
@@ -185,6 +185,20 @@ dry-run 空跑 试运行 预演
 读出 取出 读取
 推进 向前移 前移
 也不因此产生 也不能保证 也不必然造成
+下文所说的 这里所说的 本段所称的
+指的是 是指 指的就是
+只记录 仅记录 只登记 这里记下的是
+还须另查 仍须核实 还要查明
+再把 再将 接着把 随后将
+再从 接着从 随后从
+成立 为真 确实成立
+不为零 为非零值 取非零值
+并不等于 数值不等于
+并且 而且 且
+或者 或是 或
+除以 再除以 /
+模 %
+从这里开始 从此处开始 从这里办起
 `.trim().split("\n").map(line => Object.freeze(line.split(" ")));
   const proseVariants = new Map(proseGroups.map(group => [group[0], group]));
   const proseMeanings = new Map(proseGroups.flatMap(group => group.map(word => [word, group[0]])));
@@ -280,7 +294,12 @@ dry-run 空跑 试运行 预演
       : terms.headers;
     const ranges = prose ? [...prose.protectedRanges, ...prose.rewriteTerms].sort((a, b) => a[0] - b[0]) : [];
     let rangeIndex = 0;
-    for (const [alias,word] of terms.custom) options.set(word,[...(options.get(word) ?? [word]),alias]);
+    const fileSpellings = new Map();
+    for (const [alias, word] of terms.custom) {
+      options.set(word, [...(options.get(word) ?? [word]), alias]);
+      if (!fileSpellings.has(word)) fileSpellings.set(word, []);
+      fileSpellings.get(word).push(alias);
+    }
     let state = seed >>> 0;
     function draw() {
       let x = state = (state + 0x6d2b79f5) >>> 0;
@@ -309,7 +328,7 @@ dry-run 空跑 试运行 预演
       let cursor = physical.index;
       // 同一行可能有多处旁白和名称。逐段切词，旁白中的 # 不会吞掉后面的业务句。
       for (let i = firstRange; i <= rangeIndex; i++) {
-        const [start, after, term] = i < rangeIndex ? ranges[i] : [end,end];
+        const [start, after, term, infix] = i < rangeIndex ? ranges[i] : [end,end];
         const segment = firstRange === rangeIndex ? text : source.slice(cursor,start);
         for (const token of segment.matchAll(tokenPattern)) {
           const original=token[0], group=options.get(terms.canonical(original));
@@ -321,9 +340,17 @@ dry-run 空跑 试运行 预演
         }
         if (after > start) {
           const original = source.slice(start,after);
-          const word = term ? alternate(original, terms.forms(term), spare, 0) : original;
-          result += word;
-          spare -= word.length - original.length;
+          let word = original;
+          if (term) {
+            const local = fileSpellings.get(infix);
+            const forms = local ? terms.forms(term).concat(local) : terms.forms(term);
+            word = alternate(original, forms, spare, infix ? 2 : 0);
+          }
+          const changedInfix = infix && word !== original;
+          const leftSpace = changedInfix && wordChar.test(result.slice(-1)) ? " " : "";
+          const rightSpace = changedInfix && wordChar.test(source.charAt(after)) ? " " : "";
+          result += leftSpace + word + rightSpace;
+          spare -= word.length - original.length + leftSpace.length + rightSpace.length;
           lastChanged = false;
         }
         cursor = after;

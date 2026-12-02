@@ -11,11 +11,7 @@ module.exports = function createReference({assemble, limits, diagnostic, tooLarg
   const safetyPhrases = new Set(["不保证安全", "无法承诺安全", "安全性未获保证"]);
   const scopes = ["仅限主体", "仅限动作"];
   const withdrawals = ["移动许可", "判断", "签发权限"];
-  const precedence = new Map([
-    ["||", 1], ["&&", 2], ["==", 3], ["!=", 3], ["等同于", 3], ["不等于", 3],
-    ["<", 4], ["<=", 4], [">", 4], [">=", 4],
-    ["+", 5], ["-", 5], ["*", 6], ["/", 6], ["%", 6],
-  ]);
+  const precedence = FeilongProse.infixPrecedence;
 
   /** 定点解析有限枚举，避免“仅”或“撤回前述一切”随意扩大作用域。 */
   function choose(p, choices, code, message) {

@@ -150,3 +150,104 @@ test("自然记账词族仅消耗语法位置，名称和操作数保留原字",
     }
   }
 });
+
+test("同句三笔操作依序取值并逐笔叠甲，命名条件在每次分支重新取数", () => {
+  const text = [
+    "本部门负责「点数」。",
+    "「初始化」从这里开始。",
+    "把 4 写入 [30]。",
+    "下文所说的「已经收齐」，指的是 [30] 等于 7 并且 数量 并不等于 0。",
+    "从 [30] 读出「数量」，再把「数量」向前移 1格，再将「余数」记作 数量 + 2，只记录本次收件的份数，还须另查来件是否齐备。",
+    "若「已经收齐」成立，就转到「提前」。",
+    "把 余数 写入 [30]。",
+    "若「已经收齐」，就转到「交付」。",
+    "「提前」从此处开始。",
+    "记录指纹 回执 而是 0。",
+    "本段办结。",
+    "「交付」从这里开始。",
+    "记录指纹 回执 而是 余数。",
+    "本段办结。",
+    "「心跳」从这里开始。",
+    "本段办结。",
+  ].join("\r\n");
+  for (const input of [text, FeilongWords.rewrite(text, 507, vocabulary)]) {
+    const result = compiler.compile(input, true);
+    for (const program of [Feilong.compile(input), result.program, loadBytecode(result.artifact)]) {
+      const vm = new Feilong.VM(program);
+      vm.begin("初始化", {});
+      while (vm.active) vm.step();
+      assert.deepEqual([vm.output.回执, vm.vars.get("数量"), vm.audit.layers], [7, 5n, 6]);
+      assert.deepEqual(program.code.filter(row => row.op === "不是").map(row => row.line), [5, 5, 5]);
+      assert.deepEqual(program.code.filter(row => row.op === "核验").map(row => row.line), [6, 8]);
+    }
+  }
+  const mapped = FeilongProse.read(text, vocabulary);
+  const branch = mapped.text.split("\n").findIndex(line => line.startsWith("核验"));
+  const op = mapped.text.split("\n")[branch].indexOf("==");
+  assert.deepEqual(mapped.point(branch + 1, op + 1), {line: 4, column: text.split("\r\n")[3].indexOf("等于") + 1});
+});
+
+test("命名条件检查声明、作用域及语法，连写的限定不可缺项或冒用", () => {
+  const definition = "下文所说的「可以登记」，指的是「件数」不为零。";
+  const start = "若「可以登记」成立，就转到「登记」。";
+  const batch = "把「甲」记作 1，再把「乙」记作 甲，只记录本次收件，还须另查来件是否齐全。";
+  for (const compile of [Feilong.compile, input => compiler.compile(input)]) {
+    for (const [source, line] of [
+      [[start, definition], 1],
+      [[definition, definition], 2],
+      [[definition, "本部门负责「另一个部门」。", start], 3],
+      [[definition.replace("不为零", "+")], 1],
+      [[definition, "若「可以登记」 并且 件数 > 1，就转到「登记」。"], 2],
+      [[start.replace("可以登记", "可以登计")], 1],
+      [[batch.replace("，只记录本次收件，还须另查来件是否齐全", "")], 1],
+      [[batch.replace("，再把", "，只记录上一笔，还须另查上一份，随后将")], 1],
+    ]) {
+      assert.throws(() => compile(source.join("\n")), {code: "GateCheckFailedError", line});
+    }
+    const partial = ["门禁 初始化", batch.replace("，还须另查来件是否齐全", ""), "本段办结。", "门禁 心跳", "本段办结。"];
+    assert.throws(() => compile(partial.join("\n")), {code: "ExtrapolationPanic", line: 2});
+  }
+});
+
+test("紧写算符可以换成连接词，两个部门可以分别解释同名条件", () => {
+  const lines = [
+    "本部门负责「首部」。", "下文所说的「已经就绪」，指的是 甲!=2&&乙==4||丙==0。",
+    "若「已经就绪」，就转到「甲处」。", "本部门负责「次部」。",
+    "下文所说的「已经就绪」，指的是 [10] 不为零。", "若「已经就绪」，便转往「乙处」。",
+  ];
+  const source = lines.join("\n");
+  for (const input of [source, FeilongWords.rewrite(source, 903, vocabulary)]) {
+    const lowered = FeilongProse.read(input, vocabulary).text;
+    assert.match(lowered, /核验 甲 != 2 && 乙 == 4 \|\| 丙 == 0 只能证明 甲处/u);
+    assert.match(lowered, /核验 \[ 10 \] 只能证明 乙处/u);
+  }
+  const custom = "同义 刚好等于 = ==\n" + source;
+  const variants = Array.from({length: 12}, (_, seed) => FeilongWords.rewrite(custom, seed, vocabulary));
+  assert.ok(variants.some(text => text.split("\n")[2].includes("刚好等于")));
+});
+
+test("中缀比较右侧的同形标识照常取值", () => {
+  const input = [
+    "「初始化」从这里开始。",
+    "把「只记录余数」记作 3，只记录本次盘点，还须另查收件日期。",
+    "把「相同」记作 3 等于 只记录余数，只记录本次数值，还须另查数量是否齐全。",
+    "记录指纹 回执 而是 相同。", "本段办结。", "「心跳」从这里开始。", "本段办结。",
+  ].join("\n");
+  for (const source of [input, FeilongWords.rewrite(input, 235, vocabulary)]) {
+    assert.equal(execute(compiler.compile(source).program).result, 1);
+  }
+});
+
+test("对自然公式换词时除法与取余各自保留左右操作数", () => {
+  const input = [
+    "「初始化」从这里开始。",
+    "把「模」记作 5，只记录本次除数，还须另查下笔账。",
+    "把「余数」记作 17 模 模，再把「总数」记作 20/2+余数，只记录本次计算，还须另查下笔账。",
+    "记录指纹 回执 而是 总数。", "本段办结。", "「心跳」从这里开始。", "本段办结。",
+  ].join("\n");
+  for (const seed of [5, 41, 123]) {
+    const rewritten = FeilongWords.rewrite(input, seed, vocabulary);
+    assert.doesNotMatch(rewritten, /相除以|取余数|求余/u);
+    assert.equal(execute(compiler.compile(rewritten).program).result, 12);
+  }
+});

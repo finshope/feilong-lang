@@ -68,7 +68,12 @@ test("宿主单步更改非零断言后的值，已编码快路径仍走原除�
 });
 
 test("可执行夹具相同而规则无法证明的候选保留原式", () => {
-  const alt=changed("门禁 尝试纯算术折叠\n","门禁 尝试纯算术折叠\n核验 优算 != 105 只能证明 继续原审\n不是 优算 而是 106 但不能据此定案 且不代表 甲界 且不能推出 乙界\n证据链转交 保留优化节点\n门禁 继续原审\n");
+  const anchor="门禁 检查运算能否改写\n";
+  const alt=changed(anchor,anchor+[
+    "核验 节点操作码 != 105 只能证明 继续原审",
+    "不是 节点操作码 而是 106 但不能据此定案 且不代表 甲界 且不能推出 乙界",
+    "证据链转交 写入候选节点", "门禁 继续原审", "",
+  ].join("\n"));
   const source=["门禁 初始化","记录指纹 结果 而是 x + x",archive,"门禁 心跳",archive].join("\n");
   const checked=alt.compile(source,true);
   assert.equal(checked.program.code[0].expr.op,"+");
@@ -79,7 +84,7 @@ test("可执行夹具相同而规则无法证明的候选保留原式", () => {
 });
 
 test("不合法常量候选的首次值分叉归档，基线仍可执行", () => {
-  const alt=changed("不是 优参 而是 常左 - 常右","不是 优参 而是 常右 - 常左");
+  const alt=changed("不是 节点实参 而是 左立即数 - 右立即数","不是 节点实参 而是 右立即数 - 左立即数");
   const source=["门禁 初始化","记录指纹 值 而是 7 - 2",archive,"门禁 心跳",archive].join("\n");
   const checked=alt.compile(source);
   const c=checked.casebook.describe(checked.casebook.list("optimization")[0].id);
@@ -89,14 +94,14 @@ test("不合法常量候选的首次值分叉归档，基线仍可执行", () =>
 });
 
 test("后端在签收前重写候选，即使等值重写也使裁定失效", () => {
-  const anchor="核验 [ 1190000 + 收案索 ] 只能证明 本案准予编码";
-  const altered=changed(anchor,"存证 [内读] 而是 [内读]\n"+anchor);
+  const anchor="核验 [ 1190000 + 收案索引 ] 只能证明 编码选定的版本";
+  const altered=changed(anchor,"存证 [节点读址] 而是 [节点读址]\n"+anchor);
   assert.throws(()=>altered.compile(example),{code:"StaleRulingError"});
 });
 
 test("后端直接绕过裁定读取未经放量的候选，归档时拒绝产物", () => {
-  const anchor="核验 [ 1190000 + 收案索 ] 只能证明 本案准予编码";
-  const altered=changed(anchor,"证据链转交 本案准予编码");
+  const anchor="核验 [ 1190000 + 收案索引 ] 只能证明 编码选定的版本";
+  const altered=changed(anchor,"证据链转交 编码选定的版本");
   assert.throws(()=>altered.compile(example),{code:"StaleRulingError"});
 });
 

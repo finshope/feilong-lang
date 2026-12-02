@@ -3,7 +3,7 @@
   "use strict";
 
   // 原文与归约后的逻辑行共享编译器源码尺寸上限。
-  const limits = Object.freeze({source: 65536, lines: 2048});
+  const limits = Object.freeze({source: 65536, lines: 2048, tokens: 96, digits: 78, bits: 256});
   const gateActions = Object.freeze(["核验", "探针", "检查", "审计", "评估", "冻结", "快照", "哈希", "夹具", "门禁", "回滚"]);
   const PUNCTUATION = /[。；，、？！「」“”《》（）：…—]/u;
   const ONE_SHOT_END = "这笔账就算到这里";
@@ -25,7 +25,13 @@
   const DIGITS = "零一二三四五六七八九";
   const NUMERAL = /^[正负]?(?:[零一二两三四五六七八九十百千万亿兆壹贰貳叁參肆伍陆陸柒捌玖拾佰仟廿卅卌又半点]+|[0-9]+)$/u;
   const TENS = /^([一二三四五六七八九])?十([一二三四五六七八九])?$/u;
-  const COUNTERS = new Set("把件箱个本册张份支瓶袋盒包只台套辆块枚杯双条");
+  const COUNTERS = new Set([..."把件箱个本册张份支瓶袋盒包只台套辆块枚杯双条格行位", "个码元", "个词元"]);
+  const infixPrecedence = new Map([
+    ["||", 1], ["&&", 2], ["==", 3], ["!=", 3], ["等同于", 3], ["不等于", 3],
+    ["<", 4], ["<=", 4], [">", 4], [">=", 4], ["+", 5], ["-", 5], ["*", 6], ["/", 6], ["%", 6],
+  ]);
+  const connective = new Map([["==", "值为"], ["!=", "并不等于"], ["&&", "并且"], ["||", "或者"], ["/", "除以"], ["%", "模"]]);
+  const connectiveOp = new Map(Array.from(connective, ([op, term]) => [term, op]));
   const CLOSED_STATEMENTS = new Set([
     "证据链统一归档", "复核完毕", "审计围栏", "备份与恢复演练",
     "发现异常立即回滚并统一归档", "事故归档", "案卷签发完毕",
@@ -214,7 +220,7 @@
   }
 
   /** 在一个明确的自然槽匹配词族，连写时优先使用最长的拼法。 */
-  function proseSlots(forms, rewriteTerms) {
+  function proseSlots(forms, rewriteTerms, canonical, proseCanonical) {
     /** 匹配词片的开头、整词或末尾，返回原拼法与坐标。 */
     function find(word, term, side = "whole") {
       if (word?.kind !== "word") return;
@@ -227,14 +233,28 @@
       }
       if (!spelling) return;
       const start = side === "end" ? word.start + word.text.length - spelling.length : word.start;
-      return {spelling, start, term};
+      return {spelling, start, term, generated: word.generated};
     }
     /** 将自然槽的位置交给同义改写，原始表达式和标签继续交给原前端。 */
     function use(match) {
-      rewriteTerms.push([match.start, match.start + match.spelling.length, match.term]);
+      if (!match.generated) rewriteTerms.push([match.start, match.start + match.spelling.length, match.term]);
       return match.spelling.length;
     }
-    return {find, use};
+    /** 只有左操作数完整时，同形词才是中缀连接词。 */
+    function infixMeaning(word, prior) {
+      if (!prior || (word.kind !== "word" && word.kind !== "symbol")) return;
+      const basic = canonical(word.text);
+      const op = connective.has(basic) ? basic : connectiveOp.get(proseCanonical(word.text));
+      if (op && canEndExpression(prior, canonical)) return op;
+    }
+    /** 换成能连接两个操作数的措辞，在紧写的公式中也保留分词边界。 */
+    function infix(word, prior) {
+      const op = infixMeaning(word, prior);
+      if (!op) return word;
+      rewriteTerms.push([word.start, word.start + word.text.length, connective.get(op), op]);
+      return word.text === op ? word : keyword(op, word);
+    }
+    return {find, use, infix, infixMeaning};
   }
 
   /** 用原触发词坐标生成原编译器的操作词。 */
@@ -264,10 +284,72 @@
     return result;
   }
 
+  /** 定义时检查条件式的数值、操作数与括号。求值及优先级归约仍由客体正常执行。 */
+  function checkCondition(expression, end, known, canonical, fail, quota) {
+    if (expression.length + 3 > limits.tokens) quota("条件展开后超过单行词元上限。", end);
+    const closing = [];
+    let needOperand = true;
+    for (const word of expression) {
+      const op = canonical(word.text);
+      if (needOperand) {
+        if (op === "-" || op === "!" || op === "并非") continue;
+        if (op === "(" || op === "[") {
+          closing.push(op === "(" ? ")" : "]");
+          continue;
+        }
+        if (word.kind === "number") {
+          const digits = word.text.replace(/^-/, "");
+          if (digits.length > limits.digits || BigInt(digits) >= (1n << BigInt(limits.bits))) {
+            quota("条件中的整数超过数值门禁。", word.start);
+          }
+        } else if (!NAME.test(word.text) || known.has(word.text)) {
+          fail("条件在这里需要整数、变量、内存读取或括号中的算式。", word.start);
+        }
+        needOperand = false;
+        continue;
+      }
+      if (infixPrecedence.has(op)) {
+        needOperand = true;
+        continue;
+      }
+      if (op === closing.at(-1)) {
+        closing.pop();
+        continue;
+      }
+      fail("条件在这里需要运算符或与左侧配对的括号。", word.start);
+    }
+    if (needOperand) fail("条件缺少操作数。", end);
+    if (closing.length) fail("条件缺少右侧的「" + closing.at(-1) + "」。", end);
+  }
+
+  /** 只在本部门登记原表达式；每次引用时按当时的寄存器和内存重新读取。 */
+  function defineCondition(words, end, slots, conditions, known, canonical, fail, quota) {
+    const head = slots.find(words[0], "下文所说的");
+    if (!head) return false;
+    const [, name, comma, predicate] = words;
+    const meaning = slots.find(predicate, "指的是");
+    if (name?.kind !== "name" || comma?.kind !== "comma" || !meaning) {
+      fail("请在「下文所说的」后用直角引号标出条件名，再用逗号和「指的是」引出判断。", words[0].start);
+    }
+    if (conditions.local.has(name.text)) fail("本部门已定义条件「" + name.text + "」。", name.start);
+    slots.use(head);
+    slots.use(meaning);
+    const expression = truthExpression(words.slice(4), slots, conditions, fail, end);
+    checkCondition(expression, end, known, canonical, fail, quota);
+    conditions.names.add(name.text);
+    conditions.local.set(name.text, expression);
+    return true;
+  }
+
   /** 归约部门、转交、标签和落笔句。名称和表达式保留原词片。 */
-  function proceedings(words, record, slots, canonical, fail) {
+  function proceedings(words, record, slots, canonical, conditions, fail) {
     const [head, second, third] = words;
     const {find, use} = slots;
+    const begins = head.kind === "name" && words.length === 2 && find(second, "从这里开始");
+    if (begins) {
+      use(begins);
+      return [[keyword("门禁", head), head]];
+    }
     const name = second?.kind === "name" ? second : null;
     const domain = find(head, "本部门负责");
     const grant = find(head, "再交给");
@@ -290,11 +372,20 @@
     const then = find(words.at(-2), "就转到");
     const destination = words.at(-1);
     if (when && then && destination.kind === "name" && words.at(-3)?.kind === "comma") {
-      const expression = words.slice(1, -3);
+      let expression = words.slice(1, -3);
       if (!expression.length) fail("条件转交须先写明条件。", words[1].start);
       use(when);
       use(then);
-      return [[keyword("核验", head), ...naturalExpression(expression, fail), keyword("只能证明", words.at(-2)), destination]];
+      const [name, ending] = expression;
+      const affirmed = expression.length === 2 && find(ending, "成立");
+      if (name.kind === "name" && (affirmed || (expression.length === 1 && conditions.names.has(name.text)))) {
+        if (affirmed) use(affirmed);
+        expression = conditions.local.get(name.text);
+        if (!expression) fail("本部门在这句话之前还没有定义条件「" + name.text + "」。", name.start);
+      } else {
+        expression = truthExpression(expression, slots, conditions, fail, head.start);
+      }
+      return [[keyword("核验", head), ...expression, keyword("只能证明", words.at(-2)), destination]];
     }
     const tryRun = find(head, "先试行");
     const agreement = find(third, "核对一致性");
@@ -318,8 +409,8 @@
     if (put && writeIndex > 1 && words.at(-1).text === "]") {
       use(put);
       use(find(words[writeIndex], "写入"));
-      const address = naturalExpression(words.slice(writeIndex + 1), fail);
-      const value = naturalExpression(words.slice(1, writeIndex), fail);
+      const address = naturalExpression(words.slice(writeIndex + 1), fail, slots);
+      const value = naturalExpression(words.slice(1, writeIndex), fail, slots);
       return [[keyword("存证", head), ...address, keyword("而是", words[writeIndex]), ...value]];
     }
   }
@@ -537,10 +628,11 @@
       const word = words[i];
       const prior = expression.at(-1);
       // 表达式还在等待操作数时，与限定词同形的名称照常求值。
-      const canStartBoundary = !readingExpression || (prior && canEndExpression(prior, canonical));
-      const within = canStartBoundary && find(word, "只算", "start");
+      const afterOperand = prior && canEndExpression(prior, canonical) && !slots.infixMeaning(prior, expression.at(-2));
+      const canStartBoundary = !readingExpression || afterOperand;
+      const within = canStartBoundary && (find(word, "只记录", "start") || find(word, "只算", "start"));
       const excludes = canStartBoundary && find(word, "范围不含", "start");
-      const inference = canStartBoundary && find(word, "也不说明", "start");
+      const inference = canStartBoundary && (find(word, "还须另查", "start") || find(word, "也不说明", "start"));
       const consequence = canStartBoundary && find(word, "也不因此产生", "start");
       if (within || excludes) {
         const scope = boundaryName(words, i, use(within || excludes), fail);
@@ -559,7 +651,7 @@
         destination.push(word);
       }
     }
-    return [...result, ...naturalExpression(expression, fail), ...boundaries];
+    return [...result, ...naturalExpression(expression, fail, slots), ...boundaries];
   }
 
   /** 将自然限定词后的原句内容作为一份有名称的边界证据。 */
@@ -596,10 +688,55 @@
     return [...result, piece(rest.slice(0, predicate), offset), piece(rest.slice(predicate), offset + predicate), ...words.slice(1)];
   }
 
+  /** 「再把／再从」连接按原顺序办理的各笔赋值。只读一次句末双界，再逐笔交给赋值门禁。 */
+  function coordinatedAssignments(words, end, slots, known, canonical, fail, quota) {
+    let start = 0;
+    let nextHead;
+    const actions = [];
+    for (let i = 1; i < words.length - 1; i++) {
+      if (words[i].kind !== "comma") continue;
+      const joiner = words[i + 1];
+      const move = slots.find(joiner, "再把");
+      const read = slots.find(joiner, "再从");
+      if (!move && !read) continue;
+      const action = words.slice(start, i);
+      if (nextHead) action[0] = nextHead;
+      actions.push(action);
+      slots.use(move || read);
+      nextHead = keyword(move ? "把" : "从", joiner);
+      start = i + 1;
+    }
+    if (!actions.length) return null;
+    const last = words.slice(start);
+    last[0] = nextHead;
+    actions.push(last);
+    const rows = actions.map(action => {
+      const clause = action.filter(word => word.kind !== "comma");
+      const booked = bookWords(clause, known, slots);
+      const row = assignment(booked, slots, canonical, fail);
+      if (row === booked) fail("连写的每一项都须写明赋值、移位或读数动作。", clause[0].start);
+      return row;
+    });
+    const boundary = word => canonical(word.text) === "但不能据此定案";
+    const lastRow = rows.at(-1);
+    const index = lastRow.findIndex(boundary);
+    if (index < 0) fail("连写的各笔赋值须在句末共同写明两项不同的限定。", end);
+    const shared = lastRow.slice(index);
+    if (shared.length * rows.length > limits.source) quota("共同限定展开后超过源码上限。", end);
+    for (const row of rows.slice(0, -1)) {
+      const early = row.find(boundary);
+      if (early) fail("这笔赋值有自己的限定，请在此处断句后再写下一笔。", early.start);
+      row.push(...shared);
+    }
+    return rows;
+  }
+
   /** 识别自然表达式中的常用整数。引号内的名称以及普通标识照旧。 */
   function naturalNumber(word, fail) {
     if (word.kind !== "word") return word;
-    const numeral = COUNTERS.has(word.text.at(-1)) ? word.text.slice(0, -1) : word.text;
+    let numeral = word.text;
+    if (numeral.endsWith("个码元") || numeral.endsWith("个词元")) numeral = numeral.slice(0, -3);
+    else if (COUNTERS.has(numeral.at(-1))) numeral = numeral.slice(0, -1);
     if (!NUMERAL.test(numeral)) return word;
     const text = numeral.replace(/^[正负]/u, "");
     const sign = numeral.startsWith("负") ? "-" : "";
@@ -618,16 +755,27 @@
   }
 
   /** 数字与紧贴的量词可能由旧词法分开，归约只在自然表达式的数字位置进行。 */
-  function naturalExpression(words, fail) {
+  function naturalExpression(words, fail, slots) {
     const result = [];
     for (let i = 0; i < words.length; i++) {
       const word = words[i];
       const counter = words[i + 1];
       if (word.kind === "number" && !word.generated && counter?.kind === "word" &&
           COUNTERS.has(counter.text) && counter.start === word.start + word.text.length) i++;
-      result.push(naturalNumber(word, fail));
+      result.push(naturalNumber(slots.infix(word, result.at(-1)), fail));
     }
     return result;
+  }
+
+  /** 条件本来就按非零取真。「不为零」把谓语读全，仍在分支处只计算一次原式。 */
+  function truthExpression(words, slots, conditions, fail, end) {
+    const nested = words.find(word => word.kind === "name" && conditions.names.has(word.text));
+    if (nested) fail("「" + nested.text + "」是命名条件，请整项引用，或在此写出它所指的条件式。", nested.start);
+    const predicate = slots.find(words.at(-1), "不为零");
+    if (!predicate) return naturalExpression(words, fail, slots);
+    if (words.length === 1) fail("「不为零」之前须写明要检查的量。", end);
+    slots.use(predicate);
+    return naturalExpression(words.slice(0, -1), fail, slots);
   }
 
   /** 读取两种自然记栏句式共有的输出端口，列名按原有标识规则核验。 */
@@ -685,15 +833,18 @@
       if (body) expr.push(piece(body, last.start));
       if (!expr.length) fail("「算算」后须有一个表达式。", head.start);
     }
-    const hasOperator = expr.some(word => (word.kind === "symbol" && ARITHMETIC.has(word.text)) ||
-      (word.kind === "word" && operators.includes(word.text)));
+    const hasOperator = expr.some((word, i) => {
+      if (word.kind === "symbol") return ARITHMETIC.has(word.text);
+      if (word.kind !== "word" || !operators.includes(word.text)) return false;
+      return known.has(word.text) || (i > 0 && i + 1 < expr.length);
+    });
     if (!hasOperator && !splitJoinedOperation(expr, operators, fail) && !asking) {
       fail("计算结果前须写明要做的运算。", expr[0]?.start ?? head.start);
     }
     const condition = expr.find(word => word.kind === "word" && !known.has(word.text) && CONDITIONAL.test(word.text));
     if (condition) fail("算式中发现条件或否定。请写成肥龙语表达式，或用「」标出名称。", condition.start);
     return [piece("记录指纹", head.start, "word", true), target, piece("而是", words[mark].start, "word", true),
-      ...naturalExpression(expr, fail)];
+      ...naturalExpression(expr, fail, slots)];
   }
 
   /** 仅在运算词连写且切分唯一时拆词。多处可切分的名称可用「」消歧。 */
@@ -830,13 +981,24 @@
   function render(records, locate) {
     const lines = [];
     const offsets = [];
+    let size = 0;
     for (const record of records) {
       const words = record.comment ? [record.comment] : record.words;
       if (!words.length) continue;
+      if (lines.length === limits.lines) problem("QuotaError", "案卷超过逻辑行数上限。", locate(words[0].start));
+      if (lines.length) size++;
       const spans = [];
       let length = 0;
       for (const word of words) {
-        if (length) spans.push(word.start);
+        if (length) {
+          spans.push(word.start);
+          size++;
+        }
+        if (size + word.text.length > limits.source) {
+          const withinWord = word.generated ? 0 : Math.max(0, limits.source - size);
+          problem("QuotaError", "归约后的案卷超过源码长度上限。", locate(word.start + withinWord));
+        }
+        size += word.text.length;
         for (let i = 0; i < word.text.length; i++) spans.push(word.start + (word.generated ? 0 : i));
         length += word.text.length + Number(length > 0);
       }
@@ -901,7 +1063,7 @@
     let protectedRanges = [];
     const known = new Set([...FeilongWords.groups.flat(), ...Object.keys(vocabulary ?? {}), ...(custom?.keys() ?? [])]);
     const rewriteTerms = [];
-    const slots = proseSlots(forms, rewriteTerms);
+    const slots = proseSlots(forms, rewriteTerms, canonical, proseCanonical);
     const records = sentences(lines, locate, protectedRanges, known, proseCanonical, rewriteTerms);
     if (headers.size) {
       const firstBody = records.find(record => record.words?.length && !record.declaration);
@@ -909,7 +1071,9 @@
       if (lateHeader) problem("VocabularyError", "同义声明应写在第一条业务语句之前。", locate(lateHeader.words[0].start));
     }
     const fail = (message, offset) => problem("GateCheckFailedError", message, locate(offset));
+    const quota = (message, offset) => problem("QuotaError", message, locate(offset));
     const operators = FeilongWords.groups.filter(group => ARITHMETIC.has(group[0])).flatMap(group => group.slice(1));
+    operators.push(...forms("除以"), ...forms("模"));
     if (custom) {
       for (const [alias, word] of custom) {
         if (ARITHMETIC.has(word)) operators.push(alias);
@@ -917,6 +1081,10 @@
     }
     for (const record of records) {
       if (record.words) record.words = withoutAsides(record.words, slots, canonical, proseCanonical, fail);
+    }
+    const conditions = {names: new Set(), local: new Map()};
+    for (const {words} of records) {
+      if (words?.[1]?.kind === "name" && slots.find(words[0], "下文所说的")) conditions.names.add(words[1].text);
     }
     const introduction = selfRequest(records, slots, known, canonical, proseCanonical, fail, source.length);
     const oneTime = introduction ? introduction.business : oneShot(records, slots, known, canonical, fail, source.length);
@@ -942,8 +1110,12 @@
         requested.some(word => word.kind === "comma" || word.kind === "name");
       const finished = ending(requested, known, canonical, styled, slots);
       if (!finished.length) fail("请求句缺少可执行语句。", record.end);
-      const proceedingsLines = proceedings(finished, record, slots, canonical, fail);
+      if (defineCondition(finished, record.end, slots, conditions, known, canonical, fail, quota)) return [];
+      const coordinated = coordinatedAssignments(finished, record.end, slots, known, canonical, fail, quota);
+      if (coordinated) return coordinated.map(words => ({words, end: record.end}));
+      const proceedingsLines = proceedings(finished, record, slots, canonical, conditions, fail);
       const words = proceedingsLines?.[0] ?? finished.filter(word => word.kind !== "comma");
+      if (canonical(words[0].text) === "门禁域") conditions.local.clear();
       if (oneTime && !record.generatedEntry && ["门禁", "门禁域"].includes(canonical(words[0].text))) {
         fail("开工段使用本次业务入口，不能另外声明门禁或门禁域。", words[0].start);
       }
@@ -958,16 +1130,6 @@
       return [record];
     });
     const {text, offsets} = render(logical, locate);
-    if (offsets.length > limits.lines) {
-      problem("QuotaError", "案卷超过逻辑行数上限。", locate(offsets[limits.lines][0]));
-    }
-    if (text.length > limits.source) {
-      let remaining = limits.source;
-      for (const spans of offsets) {
-        if (remaining < spans.length) problem("QuotaError", "归约后的案卷超过源码长度上限。", locate(spans[remaining]));
-        remaining -= spans.length;
-      }
-    }
     return {
       source, text, selfReport, protectedRanges, rewriteTerms,
       /** 将逻辑行中的坐标还原为物理行列。末尾哨兵指向原句界。 */
@@ -979,5 +1141,5 @@
     };
   }
 
-  globalThis.FeilongProse = {read, limits, gateActions};
+  globalThis.FeilongProse = {read, limits, gateActions, infixPrecedence};
 })();

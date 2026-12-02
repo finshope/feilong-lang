@@ -37,6 +37,37 @@ test("种子独立重建达到 Stage1/Stage2 固定点，本地生成的种子�
   assert.deepEqual(FeilongKernel.image(build.compiler.compile(source).program), build.image);
 });
 
+test("八份中文原稿逐行对应定义、随记或实际语句，单值条件具备谓语", async () => {
+  const source = await compilerSource();
+  const lines = source.split("\n");
+  const prose = FeilongProse.read(source, vocabulary);
+  const executableLines = new Set();
+  for (const [index, logical] of prose.text.split("\n").entries()) {
+    if (!logical.startsWith("#")) executableLines.add(prose.point(index + 1, 1).line);
+  }
+  const definitions = FeilongWords.forms("下文所说的");
+  const notes = FeilongWords.forms("旁白");
+  const names = new Set();
+  for (const [index, text] of lines.entries()) {
+    const sentence = text.trim();
+    if (!sentence) continue;
+    assert.ok(sentence.endsWith("。"), "部门原稿缺句号：" + sentence);
+    if (notes.some(note => sentence.startsWith(note + "："))) continue;
+    if (definitions.some(head => sentence.startsWith(head + "「"))) {
+      names.add(sentence.match(/「([^」]+)」/u)[1]);
+      continue;
+    }
+    assert.ok(executableLines.has(index + 1), "这句没有归约到可执行语句：" + sentence);
+  }
+  for (const row of compiler.compile(source).program.code) {
+    if (row.op !== "核验" || !["var", "load"].includes(row.expr.op)) continue;
+    const clause = lines[row.line - 1].split("，", 1)[0];
+    const named = clause.match(/「([^」]+)」$/u);
+    const explicit = FeilongWords.forms("不为零").some(predicate => clause.endsWith(predicate));
+    assert.ok(explicit || (named && names.has(named[1])), "条件只写了名称或地址：" + clause);
+  }
+});
+
 test("整部编译器换一种说法后仍能两代自举，编出的蛇字节码相同", async () => {
   const original = await compilerSource();
   const rewritten = FeilongWords.rewrite(original, 812447, vocabulary);
