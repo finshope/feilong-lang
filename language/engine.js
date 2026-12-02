@@ -239,13 +239,17 @@ globalThis.installFeilong = function installFeilong() {
     permits.link(code, labels, proofs);
     const program = { code, labels, fingerprint: hashText(source), linePolicy };
     if (selfReport) {
-      // 自述归约只登记两个入口，各自直接归档，重载时也须复核真实入口与指令。
-      const hasClosingEntries = labels.size === 2 && labels.get("初始化") === 0 && labels.get("心跳") === 1;
-      const onlyArchives = code.length === 2 && code.every(row => row.op === "证据链统一归档" && row.cost === 1);
-      if (!hasClosingEntries || !onlyArchives || code[0].line !== selfReport.line || code[0].column !== selfReport.column) {
-        throw diagnostic("GateCheckFailedError", "自述须由本次初始化入口直接执行原句归档。", selfReport);
+      // 自述只在初始化的收账指令签发。独立自述仍只有两个直接归档的入口。
+      const heartbeat = code.length - 1;
+      const pc = heartbeat - 1;
+      const hasEntries = labels.size === 2 && labels.get("初始化") === 0 && labels.get("心跳") === heartbeat;
+      const archive = code[pc];
+      const hasArchives = [archive, code[heartbeat]].every(row => row?.op === "证据链统一归档" && row.cost === 1);
+      const validLength = selfReport.business || code.length === 2;
+      if (!hasEntries || !hasArchives || !validLength || archive.line !== selfReport.line || archive.column !== selfReport.column) {
+        throw diagnostic("GateCheckFailedError", "自述须由本次初始化抵达原句归档。", selfReport);
       }
-      program.selfReport = selfReport;
+      program.selfReport = {...selfReport, pc};
     }
     const targets = new Int32Array(code.length).fill(-1);
     for (let pc = 0; pc < code.length; pc++) {
@@ -830,12 +834,16 @@ globalThis.installFeilong = function installFeilong() {
     /** 只有原文自述对应的正常归档指令能签发本次初始化的运行回执。 */
     recordInitializationReceipt(row) {
       const report = this.program.selfReport;
-      if (this.entry !== "初始化" || !report || report.line !== row.line || report.column !== row.column) return;
+      if (this.entry !== "初始化" || !report || this.pc !== report.pc) return;
       const version = this.program.fingerprint.toString(16).padStart(8, "0");
       this.initializationReceipt = {
         line: row.line, column: row.column, frame: this.permits.frame, version,
         summary: `初始化运行通过（仅限本次实例，源码指纹 ${version}，第 ${this.permits.frame} 拍）`
       };
+      if (report.paragraphs) {
+        this.initializationReceipt.preface = report.preface;
+        this.initializationReceipt.paragraphs = report.paragraphs.slice();
+      }
     }
 
     /** 只有已提交的锁存值才取得真正的宿主交付回执。 */

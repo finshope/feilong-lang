@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
 import test from "node:test";
-import {loadBytecode, loadCompiler} from "../language/bootstrap/node.mjs";
+import {loadBytecode, loadCompiler, vocabulary} from "../language/bootstrap/node.mjs";
 
 const compiler = await loadCompiler();
 const selfReport = await readFile(new URL("../examples/本段运行自述.feilong", import.meta.url), "utf8");
@@ -141,6 +141,8 @@ test("自述只有真实初始化归档才生成宿主回执，FLBC 重装后须
     while (vm.active) vm.step();
     assert.ok(vm.initializationReceipt);
     assert.match(vm.initializationReceipt.summary, /初始化运行通过.*仅限本次/);
+    assert.equal(vm.initializationReceipt.preface, undefined);
+    assert.equal(vm.initializationReceipt.paragraphs, undefined);
     assert.equal(vm.initializationReceipt.frame, vm.permits.frame);
     assert.deepEqual({...vm.output}, {});
     if (receipt) assert.deepEqual(vm.initializationReceipt, receipt);
@@ -156,4 +158,56 @@ test("自述只有真实初始化归档才生成宿主回执，FLBC 重装后须
   const heartbeatTarget = 2 * 40 + 35;
   [rows[initializationTarget], rows[heartbeatTarget]] = [rows[heartbeatTarget], rows[initializationTarget]];
   assert.throws(() => loadBytecode({...artifact, rows}), {code: "GateCheckFailedError"});
+});
+
+test("自我介绍随算账归档签发，改稿、换词和 FLBC 重装保留实际段落", async () => {
+  const source = await readFile(new URL("../examples/肥龙语自我介绍.feilong", import.meta.url), "utf8");
+  const [preface] = source.split(/\r?\n/, 1);
+  const paragraphs = [...source.matchAll(/^我说：“([^”]+)”[。]?\r?$/gm)].map(match => match[1]);
+  assert.ok(paragraphs.length > 1, "样例应展示多个介绍段落");
+  const changedParagraph = "这笔账就算到这里。# 核验（审计、评估）！这里只记原话。";
+  const changed = source.replace(paragraphs[0], changedParagraph).replace("记作三份", "记作五份");
+  const changedParagraphs = [changedParagraph, ...paragraphs.slice(1)];
+  const closing = /^这笔账就算到这里。$/m;
+  const withCommand = changed.replace(closing, "请 存证 [23] 而是 1。\n$&");
+  const rewritten = FeilongWords.rewrite(withCommand, 9182, vocabulary);
+  assert.notEqual(rewritten, withCommand);
+  assert.ok(rewritten.includes(`我说：“${changedParagraph}”`));
+
+  for (const [draft, expectedParagraphs, pending] of [
+    [source, paragraphs, 2],
+    [changed, changedParagraphs, 4],
+    [rewritten, changedParagraphs, 4]
+  ]) {
+    const {artifact, program} = compiler.compile(draft, true);
+    assert.equal(artifact.source, draft);
+    for (const executable of [Feilong.compile(draft), program, loadBytecode(JSON.parse(JSON.stringify(artifact)))]) {
+      const vm = new Feilong.VM(executable);
+      finish(vm, "心跳");
+      assert.equal(vm.initializationReceipt, null);
+      vm.begin("初始化", {});
+      while (vm.active) {
+        assert.equal(vm.initializationReceipt, null);
+        vm.step();
+      }
+      assert.deepEqual({...vm.output}, {待复核: pending});
+      if (draft === rewritten) assert.equal(vm.memory.get(23n), 1n);
+      assert.equal(vm.initializationReceipt.preface, preface);
+      assert.deepEqual(vm.initializationReceipt.paragraphs, expectedParagraphs);
+      assert.equal(vm.initializationReceipt.frame, vm.permits.frame);
+    }
+  }
+
+  const withoutClosing = source.replace(closing, "");
+  const broken = source.replace(closing, "请 记录指纹 故障 而是 1 / 探针(分母)。\n$&");
+  assert.notEqual(withoutClosing, source);
+  for (const compile of [Feilong.compile, text => compiler.compile(text).program]) {
+    assert.throws(() => compile(withoutClosing));
+    const vm = new Feilong.VM(compile(broken));
+    vm.begin("初始化", {分母: 0});
+    assert.throws(() => {
+      while (vm.active) vm.step();
+    }, {code: "ArithmeticAuditError"});
+    assert.equal(vm.initializationReceipt, null);
+  }
 });

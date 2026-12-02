@@ -35,6 +35,7 @@ function runFeilongWorker(compiler) {
   let lastPc = 0;
   let lastDisplay;
   let lastDisplayVersion = -1;
+  let lastInitializationReceipt = null; // 最近投递的可见回执，封存时投递 null。
 
   // 负责向页面发放唯一一次合规中断；恢复由页面显式创建新 Worker。
   function interrupt(reason) {
@@ -113,20 +114,25 @@ function runFeilongWorker(compiler) {
         evidence: a.evidence, permit: a.permit
       });
     }
-    return {
+    const receipt = hidden ? null : vm.initializationReceipt;
+    const result = {
       type: "snapshot", request: request.type, seq: lastSeq, mode, active: vm.active,
       ...(request.caseKind ? {caseRevision:caseRevision(request.caseKind), caseKind:request.caseKind} : {}),
       compilation: request.type === "load" ? compilation : undefined,
       frame: vm.permits.frame, entry: vm.entry, redacted: hidden, pc: hidden ? null : pc,
       line: hidden ? 0 : vm.program.code[pc]?.line ?? 0,
       column: hidden ? 0 : vm.program.code[pc]?.column ?? 0,
-      initializationReceipt: hidden ? null : vm.initializationReceipt,
       steps: hidden ? null : vm.steps, work: hidden ? null : vm.work,
       cells: hidden ? null : vm.memory.size,
       ...(!request.compact || request.showRegisters ? inspectRegisters(pc, hidden) : {}),
       stack: hidden ? [] : vm.stack.slice(), audit,
       display: vm.active ? null : captureDisplay(pc, request.compact)
     };
+    if (receipt !== lastInitializationReceipt) {
+      result.initializationReceipt = receipt;
+      lastInitializationReceipt = receipt;
+    }
+    return result;
   }
 
   // 活事务期间不导出中间案卷；捕获后只公开事务档案与编译时已经公开的裁定。

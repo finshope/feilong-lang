@@ -32,6 +32,7 @@
   let compiledText = "";
   let lines = [];
   let scene;
+  let initializationReceipt = null; // 当前 Worker 最近投递的可见初始化回执。
   let board;
   let followedLine = -1;
   let manualQueued;
@@ -147,7 +148,10 @@
     write(el.frame, snapshot.frame);
     write(el.pc, snapshot.pc ?? "封存");
     showLine(snapshot.line, follow, snapshot.column);
-    showInitializationReceipt();
+    if (snapshot.initializationReceipt !== undefined) {
+      initializationReceipt = snapshot.initializationReceipt;
+      showInitializationReceipt();
+    }
     showRegisters(snapshot);
     monitor.observe(snapshot);
     casePanel.observe(snapshot);
@@ -160,8 +164,14 @@
 
   // 只显示当前部署实例对当前源文版本签发的初始化回执。
   function showInitializationReceipt() {
-    const text = !dirty && !faulted ? scene?.initializationReceipt?.summary : "";
-    write(el["run-receipt"], text ?? "");
+    const receipt = !dirty && !faulted ? initializationReceipt : null;
+    if (!receipt) {
+      write(el["run-receipt"], "");
+      return;
+    }
+    const paragraphs = [...(receipt.paragraphs ?? []), receipt.summary];
+    if (receipt.preface) paragraphs.unshift(receipt.preface);
+    write(el["run-receipt"], paragraphs.join("\n\n"));
   }
 
   // 运行与门禁调试分别控制游戏状态和宿主时钟。
@@ -347,6 +357,7 @@
     sequence = 0;
     finishingFrame = keepFrozen && !breakAtEntry;
     scene = null;
+    initializationReceipt = null;
     showInitializationReceipt();
     followedLine = -1;
     for (const field of [el.steps, el.frame, el.pc, el.vars]) write(field, "—");

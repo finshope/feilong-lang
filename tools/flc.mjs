@@ -57,8 +57,13 @@ async function run(args) {
     vm.begin(i === 0 ? "初始化" : "心跳", {});
     while (vm.active) vm.step();
   }
+  const receipt = vm.initializationReceipt;
+  if (receipt) {
+    if (receipt.preface) process.stderr.write(receipt.preface + "\n\n");
+    for (const paragraph of receipt.paragraphs ?? []) process.stderr.write(paragraph + "\n\n");
+  }
   console.log(JSON.stringify(vm.output, null, 2));
-  if (vm.initializationReceipt) console.error(vm.initializationReceipt.summary);
+  if (receipt) console.error(receipt.summary);
 }
 
 /** 托管项目的 MSBuild 目标负责调用肥龙语前端，再把已签收产物织入独立桌面程序。 */

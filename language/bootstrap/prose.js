@@ -15,6 +15,7 @@
   const NAME = /^[A-Za-z_\u4e00-\u9fff][A-Za-z0-9_\u4e00-\u9fff]*$/u;
   const CODE = /[ \t]+|dry-run(?![A-Za-z0-9_\u4e00-\u9fff])|[0-9]+|[A-Za-z_\u4e00-\u9fff][A-Za-z0-9_\u4e00-\u9fff]*|==|!=|<=|>=|&&|\|\||[+*/%()\[\]!<>=-]/gy;
   const NOTE = /^(?:(?:旁白|随记)[ \t]*[：:]|话说[ \t]*，)/u;
+  const SAY = /^我说[ \t]*：[ \t]*/u;
   const SCAN_REQUEST = /^(?:咱们|我们)(?:先|再)?做一次/u;
   const CONDITIONAL = /(?:如果|倘若|假如|除非|只要|一旦|仅当|只有|只在|仅在|否则|不许|不得|不要|不能|不应|不必|不用|不可以|先别|先勿|暂勿|不可|^(?:若|并非|别|勿|暂缓|暂停))/u;
   const END_WORDS = new Set(["吧", "即可"]);
@@ -83,6 +84,21 @@
     return text.length;
   }
 
+  /** 双引号内的自述正文按源文照录，句号可在引号内或引号外。 */
+  function speechRecord(text, start, index, opening, fail) {
+    if (text[opening] !== "“") fail("「我说」的正文须放在中文双引号内。", opening);
+    const closing = text.indexOf("”", opening + 1);
+    if (closing < 0) fail("「我说」的双引号须在同一物理行内闭合。", opening);
+    const paragraph = text.slice(opening + 1, closing);
+    const afterQuote = closing + 1;
+    const tail = /^[ \t]*。/u.exec(text.slice(afterQuote));
+    if (!tail && !paragraph.trimEnd().endsWith("。")) {
+      fail("「我说」的句号须放在正文末尾或引号之后。", afterQuote);
+    }
+    const end = start + afterQuote + (tail?.[0].length ?? 0);
+    return {words: [piece(paragraph, start + index, "paragraph")], end};
+  }
+
   /** 将物理文本切成逻辑句，保留注释及原始偏移。只有句末逗号能跨行续写。 */
   function sentences(lines, locate, protectedRanges, known) {
     const records = [];
@@ -104,6 +120,14 @@
       const fail = (message, index) => problem("LexicalEvidenceError", message, locate(start + index));
       for (let i = 0; i < text.length;) {
         const character = text[i];
+        const speech = !words.length && character === "我" && SAY.exec(text.slice(i));
+        if (speech) {
+          const record = speechRecord(text, start, i, i + speech[0].length, fail);
+          records.push(record);
+          protectedRanges.push([start + i, record.end]);
+          i = record.end - start;
+          continue;
+        }
         if (character === "#" || (!words.length && NOTE.test(text.slice(i)))) {
           const end = character === "#" ? text.length : noteEnd(text, i);
           const comment = character === "#" ? piece(text.slice(i, end), start + i) : piece("# " + text.slice(i, end), start + i, "word", true);
@@ -479,10 +503,10 @@
   }
 
   /** 单次业务段显式开工且显式收账。空心跳仅适配宿主所需的第二入口。 */
-  function oneShot(records, canonical, fail, eof) {
-    const first = records.find(record => record.words?.length && record.words[0].text !== "同义");
+  function oneShot(records, canonical, fail, eof,
+    first = records.find(record => record.words?.length && record.words[0].text !== "同义")) {
     const head = first?.words[0];
-    if (head?.kind !== "word" || head.text !== "开工时" || canonical(head.text) !== head.text) return false;
+    if (head?.kind !== "word" || head.text !== "开工时" || canonical(head.text) !== head.text) return null;
     const begins = first.words[1]?.kind === "comma" ? 2 : 1;
     records.splice(records.indexOf(first), 0, {
       words: [piece("门禁", head.start, "word", true), piece("初始化", head.start, "word", true)],
@@ -490,26 +514,26 @@
       generatedEntry: true,
     });
     first.words = first.words.slice(begins);
-    let ended = false;
+    let closing = null;
     for (const record of records.slice(records.indexOf(first))) {
       if (record.generatedEntry || !record.words?.length) continue;
       const token = record.words[0];
-      if (ended) fail("已经收账，后面只能写旁白或注释。", token.start);
+      if (closing !== null) fail("已经收账，后面只能写旁白或注释。", token.start);
       if (record.words.length === 1 && token.kind === "word" && token.text === ONE_SHOT_END) {
         record.words = [piece("证据链统一归档", token.start, "word", true)];
-        ended = true;
+        closing = token.start;
       }
     }
-    if (!ended) fail("开工段缺少收账句「这笔账就算到这里」。", eof);
+    if (closing === null) fail("开工段缺少收账句「这笔账就算到这里」。", eof);
     records.push(
       {words: [piece("门禁", eof, "word", true), piece("心跳", eof, "word", true)], end: eof, generatedEntry: true},
       {words: [piece("证据链统一归档", eof, "word", true)], end: eof},
     );
-    return true;
+    return {opening: head.start, closing};
   }
 
-  /** 把只针对本源码的自述申请归约为一条可执行归档。实际完成由 VM 签发。 */
-  function selfRequest(records, locate) {
+  /** 自述的范围声明和正文属于案首。没有开工段时沿用独立自述的归档指令。 */
+  function selfRequest(records, canonical, fail, eof) {
     const sentences = records.filter(record => record.words?.length);
     const first = sentences[0]?.words[0];
     if (!first) return null;
@@ -526,9 +550,27 @@
       expected = /^(?:跑通了|运行成功了)，(?:也|仍然)只算(?:这一段|这段文本)$/u;
     }
     if (!expected) return null;
-    if (sentences.length !== 2 || !expected.test(end)) {
+    if (!expected.test(end)) {
       const site = sentences[2]?.words[0] ?? sentences[1]?.words[0] ?? first;
-      problem("GateCheckFailedError", "自述申请须闭合在当前这段源码的单次运行范围。", locate(site.start));
+      fail("自述申请须闭合在当前这段源码的单次运行范围。", site.start);
+    }
+    const preface = `${begin}。${end}。`;
+    const paragraphs = [];
+    let nextIndex = 2;
+    for (; sentences[nextIndex]?.words[0].kind === "paragraph"; nextIndex++) {
+      const record = sentences[nextIndex];
+      paragraphs.push(record.words[0].text);
+      record.words = [];
+    }
+    const next = sentences[nextIndex]?.words[0];
+    if (next) {
+      sentences[0].words = [];
+      sentences[1].words = [];
+      const business = oneShot(records, canonical, fail, eof, sentences[nextIndex]);
+      if (!business) {
+        fail("自述正文之后只可接一个「开工时」段。", next.start);
+      }
+      return {closing: business.closing, preface, paragraphs, business};
     }
     const second = sentences[1].words[0];
     for (const [record, site, entry] of [[sentences[0], first, "初始化"], [sentences[1], second, "心跳"]]) {
@@ -536,7 +578,18 @@
       const end = [piece("证据链统一归档", site.start, "word", true)];
       records.splice(records.indexOf(record), 1, {words: label, end: record.end}, {words: end, end: record.end});
     }
-    return locate(first.start);
+    return {closing: first.start, preface, paragraphs, business: null};
+  }
+
+  /** 自述案首逐物理行原样照录，其后的业务语句沿用常规换词。 */
+  function protectPreface(lines, ranges, opening) {
+    const preface = [];
+    for (const {text, start} of lines) {
+      if (start >= opening) break;
+      const end = Math.min(start + text.length, opening);
+      if (start < end) preface.push([start, end]);
+    }
+    return preface.concat(ranges.filter(([start]) => start >= opening));
   }
 
   /** 编织逻辑行与逐 UTF-16 列映射。改写关键字映射到原触发词，行尾映射到原句界。 */
@@ -595,7 +648,7 @@
     const {canonical, custom} = vocabularyFor(lines, vocabulary);
     if (custom && !lines.some(({text}) => usesProse(text, canonical))) return null;
     const locate = locateLines(source, lines);
-    const protectedRanges = [];
+    let protectedRanges = [];
     const known = new Set([...FeilongWords.groups.flat(), ...Object.keys(vocabulary ?? {}), ...(custom?.keys() ?? [])]);
     const records = sentences(lines, locate, protectedRanges, known);
     const fail = (message, offset) => problem("GateCheckFailedError", message, locate(offset));
@@ -608,11 +661,26 @@
     for (const record of records) {
       if (record.words) record.words = withoutAsides(record.words, canonical, fail);
     }
-    const selfReport = selfRequest(records, locate);
-    if (!selfReport) {
-      const oneTime = oneShot(records, canonical, fail, source.length);
+    const introduction = selfRequest(records, canonical, fail, source.length);
+    const oneTime = introduction ? introduction.business : oneShot(records, canonical, fail, source.length);
+    let selfReport = null;
+    if (introduction) {
+      selfReport = locate(introduction.closing);
+      if (introduction.paragraphs.length) {
+        selfReport.preface = introduction.preface;
+        selfReport.paragraphs = introduction.paragraphs;
+      }
+      if (oneTime) {
+        selfReport.business = true;
+        protectedRanges = protectPreface(lines, protectedRanges, oneTime.opening);
+      }
+    }
+    if (!introduction || oneTime) {
       for (const record of records) {
         if (!record.words?.length) continue;
+        if (record.words[0].kind === "paragraph") {
+          fail("「我说」须写在自述范围声明之后、开工之前。", record.words[0].start);
+        }
         const requested = request(record.words, known);
         const styled = record.styled || requested.length !== record.words.length || requested[0] !== record.words[0] ||
           requested.some(word => word.kind === "comma" || word.kind === "name");

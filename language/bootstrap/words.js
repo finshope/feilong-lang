@@ -190,7 +190,7 @@ dry-run 空跑 试运行 预演
     const limit = FeilongProse.limits.source;
     if (source.length > limit) throw problem("源码超出 65,536 码元。",1,1);
     const prose = FeilongProse.read(source,vocabulary);
-    if (prose?.selfReport) return source;
+    if (prose?.selfReport && !prose.selfReport.business) return source;
     const terms = profile(prose?.text ?? source,vocabulary), options = new Map(variants);
     const headers = prose
       ? new Set([...terms.headers.keys()].map(line => prose.point(line,1).line))

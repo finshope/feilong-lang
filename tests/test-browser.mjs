@@ -522,6 +522,50 @@ async function checkProse(page, waitFor) {
     assert.equal(await page.js(`${receipt}.textContent`), "");
     await click(page, "#next-frame");
     await waitFor(`!step.disabled && /初始化运行通过.*仅限本次/.test(${receipt}.textContent)`);
+    assert.match(await page.js(`${receipt}.innerText`), /^初始化运行通过.*仅限本次.*$/);
+}
+
+// 从下拉稿件开始逐步运行，直到真正归档时才显示分段原文。
+async function checkIntroduction(page, waitFor) {
+    const file = "肥龙语自我介绍.feilong";
+    const draft = (await readFile(new URL("../examples/" + file, import.meta.url), "utf8")).replace(/\r\n/g, "\n");
+    const [preface] = draft.split("\n", 1);
+    const paragraphs = [...draft.matchAll(/^我说：“([^”]+)”[。]?$/gm)].map(match => match[1]);
+    assert.ok(paragraphs.length > 1);
+    const receipt = "document.getElementById('run-receipt')";
+    const summary = `/初始化运行通过.*仅限本次/.test(${receipt}.textContent)`;
+    const pending = "!step.disabled && /待复核\\s+2/.test(vars.textContent)";
+    await selectExample(page, file);
+    assert.equal(await page.js("source.value"), draft);
+    await waitFor(`${pending} && ${summary}`);
+
+    await click(page, "#debug-init");
+    await waitFor("steps.textContent === '0' && !step.disabled");
+    assert.equal(await page.js(`${receipt}.textContent`), "");
+    await click(page, "#step");
+    await waitFor("steps.textContent === '1' && !step.disabled");
+    assert.equal(await page.js(`${receipt}.textContent`), "");
+
+    await click(page, "#next-frame");
+    await waitFor(`${pending} && ${summary}`);
+    const visible = await page.js(`${receipt}.innerText`);
+    const sections = visible.split("\n\n");
+    assert.deepEqual(sections.slice(0, -1), [preface, ...paragraphs]);
+    assert.match(sections.at(-1), /^初始化运行通过.*仅限本次/);
+    assert.equal(await page.js(`getComputedStyle(${receipt}).whiteSpace`), "pre-wrap");
+
+    const frame = await page.js("Number(document.getElementById('frame').textContent)");
+    await click(page, "#next-frame");
+    await waitFor(`!step.disabled && Number(document.getElementById('frame').textContent) === ${frame + 1}`);
+    assert.equal(await page.js(`${receipt}.innerText`), visible);
+
+    const revision = "开户先问一句。# 这行按原话留档。";
+    const modified = draft.replace(paragraphs[0], revision).replace("记作三份", "记作五份");
+    await edit(page, modified);
+    await waitFor(`!step.disabled && /待复核\\s+4/.test(vars.textContent) && ${summary}`);
+    const updated = (await page.js(`${receipt}.innerText`)).split("\n\n");
+    assert.deepEqual(updated.slice(0, -1), [preface, revision, ...paragraphs.slice(1)]);
+    assert.match(updated.at(-1), /^初始化运行通过.*仅限本次/);
 }
 
 // 主流程从真实 file:// 页面启动；游戏与调试状态取自窗口，下载则核查写盘后的实际字节码。
@@ -651,6 +695,7 @@ async function exercise(page) {
     await checkCasebooks(page, waitFor);
     await checkWordRewrite(page, waitFor);
     await checkProse(page, waitFor);
+    await checkIntroduction(page, waitFor);
     assert.deepEqual(page.exceptions, []);
     assert.deepEqual(page.requests.filter(url => /^https?:/i.test(url)), []);
     assert.deepEqual(page.requests.filter(url => url.startsWith("file:") && url !== entry), []);
@@ -715,7 +760,7 @@ try {
     if (process.argv.includes("--bench-ui")) await benchmarkUI(connect(socket));
     else {
         await exercise(connect(socket));
-        console.log("Chrome 单文件 file:// 验收通过，零外部请求。已验证自编译、真实 FLBC 下载和重新执行，以及游戏、调试与窄屏回归。");
+        console.log("Chrome 单文件 file:// 验收通过，零外部请求。已验证自编译、真实 FLBC 下载和重新执行、自我介绍归档，以及游戏、调试与窄屏回归。");
     }
 } finally {
     socket?.close();
