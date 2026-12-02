@@ -1,0 +1,215 @@
+// 将顶格中文文章里的声明、复句及范围收束还原为叙述中间树所需的句子层级。
+import { fragment, scanTop, split } from "./managed-prose.mjs";
+
+const boundaries = new Map([
+  ["以上是这个条件成立时的处理", "条件"], ["以上是条件不成立时的处理", "否则"],
+  ["这就是每一轮要完成的工作", "循环"], ["以上就是各个值的处理办法", "分支组"],
+  ["以上是需单独保护的工作", "尝试"], ["以上是发生异常后的处理", "异常"],
+  ["以上是最后必须完成的工作", "收尾"], ["这段工作有自己的作用域", "独立段"],
+  ["以上是读取这个属性的办法", "读取"], ["以上是写入这个属性的办法", "写入"],
+  ["以上是这一成员的定义", "内层构件"],
+  ["以上是这项局部操作的做法", "局部做法"],
+]);
+
+const types = /是一种(?:类|结构体|值记录|引用记录|枚举|接口)$/u;
+const property = /是类型为[^。]+的属性$/u;
+const documented = /是一个供类型外读取的[^。]+属性$/u;
+export const articleValueMark = "的值是";
+export const articleBooleanMark = "取真或假";
+export const articleMethodAccess = new Map([
+  ["对外开放", "public"], ["仅供本类型调用", "private"], ["仅供本程序集调用", "internal"],
+  ["对本类型和派生类开放", "protected"], ["由类型统一提供", "static"],
+]);
+const caseInstruction = "，按下面的次序处理";
+const otherwiseInstruction = "否则，按下面的步骤处理";
+const scalarTypes = new Map([
+  ["一个布尔值", "布尔"], ["一个整数", "整数"], ["一个无符号整数", "无符号整数"],
+  ["一个长整数", "长整数"], ["一个无符号长整数", "无符号长整数"], ["一个字节", "字节"],
+  ["一个有符号字节", "有符号字节"], ["一个短整数", "短整数"], ["一个无符号短整数", "无符号短整数"],
+  ["一个单精度数", "单精度"], ["一个双精度数", "双精度"], ["一个字符串", "字符串"],
+]);
+
+/** 读出附在操作名称后的调用权限。 */
+export function methodPermission(head) {
+  return [...articleMethodAccess.keys()].find(word => head.endsWith(word) && head.length > word.length);
+}
+
+/** 将声明句中的常见类型描述读为原有的类型表达式。 */
+export function articleType(description) {
+  const scalar = scalarTypes.get(description);
+  if (scalar) return scalar;
+  const nullable = /^(?:可为空的(.+)|一个可为空并(.+))$/u.exec(description);
+  if (nullable) {
+    const type = articleType(nullable[1] ?? "一个" + nullable[2]);
+    return "说明 「可空类型」 按说明取 " + type + " 最终取 「可空类型」 可为空";
+  }
+  const sequence = /^一段(只读的|可写的)(.+)序列$/u.exec(description);
+  if (sequence) return (sequence[1] === "只读的" ? "只读连续区" : "连续区") + "用到元素类型" + sequence[2];
+  const array = /^一个由(.+)组成的数组$/u.exec(description);
+  if (array) return array[1] + "数组";
+  const converter = /^一个以(.+)为输入并返回(.+)的回调$/u.exec(description);
+  if (converter) return "取值过程用到元素类型" + converter[1] + "以及" + converter[2];
+  const functionType = /^一个(接收|返回)(.+)的操作过程$/u.exec(description);
+  if (functionType) {
+    const kind = functionType[1] === "接收" ? "操作过程" : "取值过程";
+    const referred = functionType[2] === "布尔值" ? "布尔" : functionType[2].replace(/^(单精度|双精度)数$/u, "$1");
+    return kind + "用到元素类型" + articleType(referred);
+  }
+  return description;
+}
+
+/** 用两种自然读法标识构件，关系描述里的名字仍由声明规则读取。 */
+function typeHeading(text) {
+  return text.replace("是嵌在上文类型里的", "是一种").replace("是一个类", "是一种类");
+}
+
+/** 判断完整前缀，供分类器区分正文的收束语和运算里的同类词。 */
+function starts(body, firstWords) {
+  return firstWords.some(word => body.startsWith(word));
+}
+
+/** 大范围由声明引导语定位，小范围由可朗读的复句或有意义的收束句确定。 */
+function shape(text) {
+  const clauses = split({ text, start: 0 }, "，");
+  const signature = clauses[0].text;
+  if (text.startsWith("本篇的定义归入")) return ["命名空间", true];
+  if (types.test(typeHeading(signature)))
+    return [signature.includes("是嵌在上文类型里的") ? "内层构件" : "构件", true];
+  if (documented.test(signature)) return ["属性", false];
+  if (signature.includes(articleValueMark) || signature.endsWith(articleBooleanMark))
+    return ["属性", !clauses.slice(1).some(part => starts(part.text, ["读取时给出", "内容依次为", "成立条件是", "当"]))];
+  if (property.test(signature)) return ["属性", !clauses.some(part => part.text.startsWith("返回"))];
+  if (/^用.+来保存/u.test(text)) return ["字段", false];
+  if (text === "读取时按以下步骤处理") return ["读取", true];
+  if (text === "写入时按以下步骤处理") return ["写入", true];
+  if (text.startsWith("一读就得到") || starts(text, ["读取保存的值", "写入时更新保存的值", "仅本类型可以写入"]))
+    return ["访问规则", false];
+  const action = /按以下步骤执行$|^(?:创建.+实例时|初始化.+类型时|执行.+时|约定操作|在当前步骤中定义)/u;
+  if (methodPermission(signature) || /^(?:创建.+实例时|初始化.+类型时|在当前步骤中定义)/u.test(signature)) {
+    const embedded = clauses.some(part => starts(part.text, ["运行时", "结果取", "直接求得", "直接执行", "由外部库实现"]));
+    return [signature.startsWith("在当前步骤中定义") ? "局部做法" : "做法", !embedded];
+  }
+  if (action.test(signature) || /(?:可以从外部调用|仅供本类型调用|仅供本类型及其派生类调用|仅限程序集内使用|属于类型本身)$/u.test(signature)) {
+    const hasBody = signature.endsWith("按以下步骤执行") || text.endsWith("按以下步骤处理");
+    return [text.startsWith("在当前步骤中定义") ? "局部做法" : "做法", hasBody];
+  }
+  if (text.startsWith("否则")) return ["否则", text === "否则" || text === otherwiseInstruction || /，(?:继续判断|只执行下一步)$/u.test(text)];
+  if (text.startsWith("若碰到") && text.includes("把它叫作")) return ["异常", true];
+  if (starts(text, ["若", "如果"])) return ["条件", /，(?:按以下步骤处理|才运行这段循环)$/u.test(text)];
+  if (starts(text, ["只要", "循环用", "逐项处理", "先执行一轮", "先执行一次"])) {
+    if (text.endsWith("，就再执行一轮")) return ["轮后条件", false];
+    return ["循环", text === "先执行一轮" || /(?:重复以下步骤|每轮运行下面的子循环|每项执行以下步骤)$/u.test(text)];
+  }
+  if (text.startsWith("根据") && text.endsWith("选择以下分支")) return ["分支组", true];
+  const branch = text.endsWith(caseInstruction) ? text.slice(0, -caseInstruction.length) : text;
+  if ((starts(branch, ["值为", "值符合"]) && branch.endsWith("时")) || branch === "其他值按以下方式处理")
+    return ["分支", true];
+  if (text === "试着这样做") return ["尝试", true];
+  if (text === "无论怎样都这样收尾") return ["收尾", true];
+  if (text === "另起一段来做") return ["独立段", true];
+  return ["平句", false];
+}
+
+/** 展开“先……，接着……，最后……”复句，标点以外的正文仍保留原文位置。 */
+function compound(item) {
+  const cuts = [];
+  scanTop(item.text, (_, index) => {
+    const candidates = cuts.length ? ["，接着", "，然后", "，最后"] : ["，接下来先", "，就先", "，就"];
+    for (const word of candidates) {
+      if (item.text.startsWith(word, index)) {
+        cuts.push([index, word.length]);
+        break;
+      }
+    }
+  });
+  if (!cuts.length) return;
+  const original = fragment(item.text.slice(0, cuts[0][0]), item.start);
+  const [kind, opened] = shape(original.text);
+  const naturalIf = kind === "条件" && item.text.startsWith("，就先", cuts[0][0]) && cuts.length > 1;
+  const naturalCase = kind === "分支" && item.text.startsWith("，就", cuts[0][0]);
+  const lead = naturalIf ? { ...original, text: original.text + "，按以下步骤处理" } : original;
+  if (!naturalIf && !naturalCase && (!opened || !item.text.startsWith("，接下来先", cuts[0][0]))) return;
+  const children = cuts.map(([at, width], index) => {
+    const begin = at + width;
+    const end = cuts[index + 1]?.[0];
+    return { ...fragment(item.text.slice(begin, end), item.start + begin), ending: "。" };
+  });
+  return [lead, children];
+}
+
+/** 节题单独占一行，紧接节题的声明仍保留正文原来的列和字面。 */
+function stripCaption(item) {
+  const next = item.text.indexOf("\n");
+  if (next < 0) return item;
+  const kept = fragment(item.text.slice(next + 1), item.start + next + 1);
+  if (!["构件", "内层构件", "做法", "命名空间"].includes(shape(kept.text)[0])) return item;
+  return { ...kept, ending: item.ending };
+}
+
+/** 判断成员声明能否结束前一个方法或属性，构件与篇章声明沿用真实正文名称。 */
+function levelBefore(kind, scopes) {
+  if (kind === "命名空间") return 0;
+  if (kind === "构件") return scopes[0]?.kind === "命名空间" ? 1 : 0;
+  if (kind === "内层构件") return scopes.findLastIndex(scope => scope.kind === "构件" || scope.kind === "内层构件") + 1;
+  if (["字段", "属性", "做法"].includes(kind)) return scopes.findLastIndex(scope => scope.kind === "构件" || scope.kind === "内层构件") + 1;
+  if (["读取", "写入", "访问规则"].includes(kind)) return scopes.findLastIndex(scope => scope.kind === "属性") + 1;
+  if (kind === "分支") return scopes.findLastIndex(scope => scope.kind === "分支组") + 1;
+  return scopes.length;
+}
+
+/** 同一个写入器依序写出多项内容，和逐句写出拥有相同的次序与审查。 */
+function successiveWrites(item) {
+  if (!item.text.startsWith("请")) return;
+  let cut = -1;
+  const phrase = "依次写下";
+  scanTop(item.text, (_, index) => {
+    if (cut < 0 && item.text.startsWith(phrase, index)) cut = index;
+  });
+  if (cut < 0) return;
+  const writer = item.text.slice(0, cut).trimEnd();
+  const start = cut + phrase.length;
+  const values = split(fragment(item.text.slice(start), item.start + start), "、");
+  return values.map(value => ({ ...value, text: writer + "写下" + value.text, ending: "。" }));
+}
+
+/** 顶格源码的层级仅取决于句法，不读取行首空格、制表符或数字标签。 */
+export function articleRows(items, fail) {
+  const results = [];
+  const scopes = [];
+  for (const source of items) {
+    const item = stripCaption(source);
+    const close = boundaries.get(item.text);
+    if (close) {
+      if (close === "分支组" && scopes.at(-1)?.kind === "分支") scopes.pop();
+      if (close === "内层构件") {
+        const owner = scopes.findLastIndex(scope => scope.kind === "内层构件");
+        if (owner >= 0) scopes.length = owner + 1;
+      }
+      if (scopes.at(-1)?.kind !== close) fail(item, "这句话结束的范围与上文不符");
+      scopes.pop();
+      continue;
+    }
+    const packed = compound(item);
+    const head = packed?.[0] ?? item;
+    const [kind, opens] = shape(head.text);
+    let headText = head.text;
+    if (["构件", "内层构件"].includes(kind)) headText = typeHeading(headText);
+    if (kind === "分支" && headText.endsWith(caseInstruction)) headText = headText.slice(0, -caseInstruction.length);
+    if (kind === "否则" && headText === otherwiseInstruction) headText = "否则";
+    const level = levelBefore(kind, scopes);
+    if (level < scopes.length) scopes.length = level;
+    const writings = !opens && successiveWrites(head);
+    if (writings) {
+      results.push(...writings.map(write => ({ ...write, indent: level + 1 })));
+      continue;
+    }
+    results.push({ ...head, text: headText, indent: level + 1, ending: opens ? "：" : "。" });
+    if (opens && !packed) scopes.push({ kind });
+    if (packed) {
+      const children = packed[1].map(child => ({ ...child, indent: level + 2 }));
+      results.push(...children);
+    }
+  }
+  return results;
+}
+

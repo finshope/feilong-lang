@@ -26,7 +26,7 @@ async function* modules(dir) {
   )) {
     const file = join(dir, item.name);
     if (item.isDirectory()) yield* modules(file);
-    else if (item.name.endsWith(".clr.feilong")) yield file;
+    else if (item.name.endsWith(".feilong")) yield file;
   }
 }
 /** 调用本地 .NET SDK，任何失败原样结束编译。 */
@@ -58,7 +58,7 @@ let calls = 0,
   assignments = 0,
   verifiedTransfers = 0;
 for await (const input of modules(sources)) {
-  const path = relative(sources, input).replace(/\.clr\.feilong$/, ".cs");
+  const path = relative(sources, input).replace(/\.feilong$/, ".cs");
   const result = compileModule(await readFile(input, "utf8"), reader);
   const stem = path.slice(0, -3).replaceAll("\\", "/");
   const group = stem.startsWith("Core/") ? "硬件" : stem.startsWith("Desktop/") ? "桌面" : "验收";

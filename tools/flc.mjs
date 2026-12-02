@@ -8,6 +8,8 @@ import {loadCompiler, loadBytecode, vocabulary} from "../language/bootstrap/node
 const usage = `用法
   node tools/sync.mjs --compiler-only          首次使用时从八部门源码重建并核对两代自举
   node tools/flc.mjs 文件.feilong [-o 文件.flbc]
+  node tools/flc.mjs 设备文章.feilong [-o 后端文件.g.cs]
+  node tools/flc.mjs --check 文件.feilong       核验正文，并显示本次编译的门禁数
   node tools/flc.mjs --run 文件.flbc [--frames 心跳数]
                                              自然行文 FLBC 运行前使用本地编译器镜像核对产物
   node tools/flc.mjs --换词 文件.feilong [--seed 42] [-o 新文件.feilong]
@@ -15,24 +17,14 @@ const usage = `用法
   node tools/flc.mjs --clr projects/neslab/NesLab.Fei.csproj
   node tools/sync.mjs                          生成离线工作台及规范阅读页`;
 
-/** 字节码保留源码位置。只有编译成功并完成写入才替换原目标。 */
-async function compile(args) {
-  if (args.length !== 1 && !(args.length === 3 && args[1] === "-o")) throw new Error(usage);
-  const input = path.resolve(args[0]);
-  const output = args[2] ? path.resolve(args[2]) : path.join(path.dirname(input), path.parse(input).name + ".flbc");
-  if (output.toLowerCase() === input.toLowerCase()) throw new Error("字节码和源文件须使用不同路径。");
-  if ((await stat(input)).size > Feilong.limits.source * 4) throw new Error("源码超过编译器长度配额。");
-  const source = await readFile(input, "utf8");
-  const compiler = await loadCompiler();
-  const start = performance.now();
-  const {artifact, program, audit} = compiler.compile(source, true);
-  const elapsed = performance.now() - start;
+/** 完整写入临时文件后才替换原目标。两种后端共用相同的文件提交过程。 */
+async function writeCompiled(output, contents) {
   const temp = output + "." + randomUUID() + ".tmp";
   const file = await open(temp, "wx");
   let committed = false;
   try {
     try {
-      await file.writeFile(JSON.stringify(artifact));
+      await file.writeFile(contents);
     } finally {
       await file.close();
     }
@@ -41,7 +33,36 @@ async function compile(args) {
   } finally {
     if (!committed) await unlink(temp);
   }
-  console.log(`${output}\n${program.code.length} 条指令 · 编译 ${elapsed.toFixed(2)} ms`);
+}
+
+/** 从篇首署名选择设备编译链；普通程序仍由八部门自举编译器读取。 */
+async function compile(args, checkOnly = false) {
+  if (args.length !== 1 && !(args.length === 3 && args[1] === "-o" && !checkOnly)) throw new Error(usage);
+  const input = path.resolve(args[0]);
+  if ((await stat(input)).size > Feilong.limits.source * 4) throw new Error("源码超过编译器长度配额。");
+  const source = await readFile(input, "utf8");
+  const managed = /^(?:[^\r\n]+\r?\n(?:\r?\n)?本篇由|门禁域[^\r\n]+\r?\n托管案卷)/u.test(source);
+  const suffix = managed ? ".g.cs" : ".flbc";
+  const output = args[2] ? path.resolve(args[2]) : path.join(path.dirname(input), path.parse(input).name + suffix);
+  if (!checkOnly && output.toLowerCase() === input.toLowerCase()) throw new Error("编译产物和源文件须使用不同路径。");
+  const start = performance.now();
+  let audit, description;
+  if (managed) {
+    const {compileModule, profileSchema} = await import("../projects/neslab/Compiler/managed.mjs");
+    const {createTypedReader} = await import("../projects/neslab/Compiler/typed-ir.mjs");
+    const result = compileModule(source, await createTypedReader(profileSchema()));
+    audit = result.audit;
+    description = result.calls + " 处业务调用，" + result.assignments + " 处写入";
+    if (!checkOnly) await writeCompiled(output, result.code + "\n");
+  } else {
+    const compiler = await loadCompiler();
+    const result = compiler.compile(source, true);
+    audit = result.audit;
+    description = result.program.code.length + " 条指令";
+    if (!checkOnly) await writeCompiled(output, JSON.stringify(result.artifact));
+  }
+  const elapsed = performance.now() - start;
+  console.log(`${checkOnly ? input : output}\n${description} · ${elapsed.toFixed(2)} ms`);
   console.log(`编译器实审 ${audit.calls} 次调用 · ${audit.gateChecks} 道门禁 · ${audit.dryRuns} 次 dry-run`);
 }
 
@@ -108,6 +129,7 @@ try {
   else if (args[0] === "--换词") await rewriteFile(args.slice(1));
   else if (args[0] === "--词表") showWords(args[1]);
   else if (args[0] === "--run") await run(args.slice(1));
+  else if (args[0] === "--check") await compile(args.slice(1), true);
   else if (args[0] === "--clr") compileClr(args.slice(1));
   else await compile(args);
 } catch (error) {

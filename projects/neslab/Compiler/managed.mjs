@@ -2,6 +2,7 @@
 import { binaryOperators, assignmentOperators, unaryOperators, fence, armor } from "./forms.mjs";
 import layouts from "./clr-layouts.json" with { type: "json" };
 import { memberLayouts } from "./managed-prose.mjs";
+import { narrativeHeading } from "./narrative.mjs";
 const primitives = new Set(
   "bool byte sbyte short ushort int uint long ulong char double float decimal string object void".split(
     " ",
@@ -51,6 +52,8 @@ export function profileSchema() {
 
 /** 头部声明托管配置和物理域，后续按原稿语法进入同一个受检读取器。 */
 function readModule(source, reader) {
+  const chapter = narrativeHeading(source);
+  if (chapter) return { domain: chapter[2], ...reader.read(source) };
   const header = /^(?:[ \t]*#[^\n]*\r?\n)*门禁域[ \t]+([^\s()]+)[ \t]*\r?\n托管案卷 1[ \t]*\r?\n/u.exec(
     source,
   );

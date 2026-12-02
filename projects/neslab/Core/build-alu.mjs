@@ -38,7 +38,56 @@ function expression(node, args) {
   throw new Error("ALU AOT 不支持表达式 " + node.op);
 }
 
-/** 使用已通过域、类型及 IR 审计的赋值序列生成一个无外部状态、无控制转交的纯计算方法。 */
+/** 对只有前向边的流程倒序找汇合点。两个去向都必经的第一条指令接在 if/else 后面。 */
+function joinsFor(rows) {
+  const join = new Array(rows.length + 1);
+  join[rows.length] = rows.length;
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const row = rows[i];
+    if (row.op === "证据链转交") { join[i] = row.target; continue; }
+    if (row.op === "不是") { join[i] = i + 1; continue; }
+    let a = i + 1, b = row.target;
+    while (a !== b) {
+      if (a < b) a = join[a];
+      else b = join[b];
+    }
+    join[i] = a;
+  }
+  return join;
+}
+
+/** 生成普通有界分支，保留客体判断的求值次序。生成量遵循前端的一次工作预算。 */
+function emitSteps(rows, args, lines) {
+  const joins = joinsFor(rows);
+  let emitted = 0;
+  function section(start, end, indent) {
+    for (let pc = start; pc < end;) {
+      const row = rows[pc];
+      if (++emitted > Feilong.limits.work) throw Error("算术单元的分支展开超过工作预算。");
+      if (row.op === "不是") {
+        lines.push(indent + row.key + " = " + expression(row.expr, args) + ";");
+        pc++;
+      } else if (row.op === "证据链转交") {
+        pc = row.target;
+      } else {
+        const merge = joins[pc], onTrue = row.target, onFalse = pc + 1;
+        const omitTrue = onTrue === merge;
+        const guard = expression(row.expr, args) + (omitTrue ? " == 0" : " != 0");
+        lines.push(indent + "if (" + guard + ")", indent + "{");
+        section(omitTrue ? onFalse : onTrue, merge, indent + "    ");
+        if (!omitTrue && onFalse !== merge) {
+          lines.push(indent + "}", indent + "else", indent + "{");
+          section(onFalse, merge, indent + "    ");
+        }
+        lines.push(indent + "}");
+        pc = merge;
+      }
+    }
+  }
+  section(0, rows.length, "        ");
+}
+
+/** 将算术单元已核验的前向分支和赋值降低为无外部状态、单一出口的纯计算方法。 */
 function lower(name, args, program) {
   if (program.code.some(row => row.domain !== "算术单元"))
     throw new Error(name + " 的指令不全属于托管输出所登记的算术单元。");
@@ -50,17 +99,28 @@ function lower(name, args, program) {
       program.code[end].op !== "证据链统一归档" || body.at(-2)?.op !== "记录指纹" || body.at(-2).key !== "result") {
     throw new Error(name + " 不符合单一出口的 2A03 纯函数配置。");
   }
+  const resultIndex = end - 2;
+  const operations = body.slice(0, resultIndex);
+  for (const [index, row] of operations.entries()) {
+    if (row.op === "不是") {
+      locals.add(row.key);
+      continue;
+    }
+    if (row.op !== "核验" && row.op !== "证据链转交") {
+      throw new Error("ALU 纯函数中存在 " + row.op);
+    }
+    const target = Feilong.localTarget(program, index);
+    if (target !== row.target || target <= index || target > resultIndex) {
+      throw new Error(name + " 的分支应转到本次计算中稍后办理的段落。");
+    }
+  }
   const lines = [
     `    /// <summary>执行 ${name}.feilong 的 2A03 运算，返回打包的结果和状态字节。</summary>`,
     `    public static int ${name}(${args.map(arg => "int " + arg).join(", ")})`,
     "    {"
   ];
-  for (const row of body.slice(0, -2)) {
-    if (row.op !== "不是") throw new Error("ALU 纯函数中存在 " + row.op);
-    const prefix = locals.has(row.key) ? "" : "int ";
-    locals.add(row.key);
-    lines.push(`        ${prefix}${row.key} = ${expression(row.expr, args)};`);
-  }
+  for (const local of locals) lines.push(`        int ${local};`);
+  emitSteps(operations, args, lines);
   lines.push(`        return ${expression(body.at(-2).expr, args)};`, "    }");
   return lines.join("\n");
 }

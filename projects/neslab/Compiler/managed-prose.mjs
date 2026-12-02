@@ -1,6 +1,8 @@
 // NesLab 托管行文的句法。将声明和可独立阅读的步骤变成受检的托管操作。
 import layouts from "./clr-layouts.json" with { type: "json" };
 import { localBoundary, parseExpression } from "./expressions.mjs";
+import { articleCallbackOpening, findArticleCallback } from "./article-callback.mjs";
+import { findArticleExpressionBlock } from "./article-expressions.mjs";
 import { armor } from "./forms.mjs";
 
 const modifiers = new Map([
@@ -68,17 +70,17 @@ function shapeKey(family, pieces) {
 }
 
 /** 为布局的连续操作数分配空位。 */
-function slots(count) {
+export function slots(count) {
   return Array(count).fill(null);
 }
 
 /** 为 CLR 逗号列表生成布局，与旧句型的标点及空位逐个对应。 */
-function commaList(count) {
+export function commaList(count) {
   return Array.from({ length: count }, (_, index) => index ? [",", null] : [null]).flat();
 }
 
 /** 查找句子顶部的标点，跳过文字和成对的内联表达式。 */
-function scanTop(text, visit) {
+export function scanTop(text, visit) {
   const closers = [];
   let inText = false;
   for (let i = 0; i < text.length; i++) {
@@ -86,6 +88,18 @@ function scanTop(text, visit) {
     if (inText) {
       if (char === "\\") i++;
       else if (char === '"') inText = false;
+      continue;
+    }
+    if (text.startsWith(articleCallbackOpening, i)) {
+      const callback = findArticleCallback(text, i);
+      if (callback) {
+        i = callback.end - 1;
+        continue;
+      }
+    }
+    const expression = findArticleExpressionBlock(text, i);
+    if (expression) {
+      i = expression.end - 1;
       continue;
     }
     if (char === '"') inText = true;
@@ -102,13 +116,13 @@ function scanTop(text, visit) {
 }
 
 /** 保存表达式片段及它在本段文字里的实际起点。 */
-function fragment(text, start) {
+export function fragment(text, start) {
   const leading = text.search(/\S/u);
   return { text: text.trim(), start: start + Math.max(0, leading) };
 }
 
 /** 按不属于表达式内部的标点拆分独立短句或参数。 */
-function split(fragmentValue, separator) {
+export function split(fragmentValue, separator) {
   const { text, start } = fragmentValue;
   const pieces = [];
   let from = 0;
@@ -140,12 +154,12 @@ function sentences(text) {
 }
 
 /** 在有效分句中去掉引导词，保留参数在原稿中的列。 */
-function after(part, prefix) {
+export function after(part, prefix) {
   return fragment(part.text.slice(prefix.length), part.start + prefix.length);
 }
 
 /** 将一个托管文章或委托正文读成带原位置的受检操作。 */
-class ProseReader {
+export class ProseReader {
   constructor(text, locate, originLine = 1, originColumn = 1) {
     this.text = text;
     this.locate = locate;

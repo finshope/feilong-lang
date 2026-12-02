@@ -3,6 +3,7 @@ import {readFile} from "node:fs/promises";
 import {loadCompiler} from "../../../language/bootstrap/node.mjs";
 import {fence} from "./forms.mjs";
 import {isManagedProse, parseManagedProse} from "./managed-prose.mjs";
+import {narrativeHeading, parseNarrative} from "./narrative.mjs";
 
 const SCHEMA_BASE = 1024;
 const MAX_TOKENS = 1000000; // 最宽工作区为每个词元 10 个整数，低于整数内核的 16M 词上限。
@@ -54,10 +55,10 @@ function atomId(atom, names, ids) {
 }
 
 /** 中文句段提供带物理位置的输入词，后续的核验、优化和下放仍由客体完成。 */
-function tokenizeProse(text, names, ids) {
+function tokenizeProse(text, names, ids, parse) {
   const positions = new WeakMap();
   const lineStarts = [0, ...Array.from(text.matchAll(/\n/g), item => item.index + 1)];
-  const root = parseManagedProse(text, (node, line, column) => {
+  const root = parse(text, (node, line, column) => {
     positions.set(node, lineStarts[line - 1] + column - 1);
   });
   const values = [], offsets = [];
@@ -129,8 +130,8 @@ export async function createTypedReader(schema) {
   function read(bodyText) {
     if (bodyText.length > MAX_MODULE_UNITS) throw issue(bodyText, 0, "模块超过源码配额");
     const names = signatureNames.slice(), ids = new Map(signatureIds);
-    const lexer = isManagedProse(bodyText) ? tokenizeProse : tokenize;
-    const {values, offsets} = lexer(bodyText, names, ids);
+    const parser = narrativeHeading(bodyText) ? parseNarrative : (isManagedProse(bodyText) ? parseManagedProse : undefined);
+    const {values, offsets} = parser ? tokenizeProse(bodyText, names, ids, parser) : tokenize(bodyText, names, ids);
     const n = values.length;
     const input = SCHEMA_BASE + arities.length;
     const kinds = input + n, syntax = kinds + n, compact = syntax + 3 * n;

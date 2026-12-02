@@ -71,42 +71,31 @@ test("超过 1 MiB 的可变长模块保持原顺序和全部操作数", () => {
 test("正式句型表编译每份 NES 中文源卷，包括最大卡带控制器和审计运行时", async () => {
   const all = await createTypedReader(profileSchema());
   const dir = new URL("../Sources/",import.meta.url);
-  const files = (await readdir(dir,{recursive:true})).filter(name => name.endsWith(".clr.feilong"))
+  const files = (await readdir(dir,{recursive:true})).filter(name => name.endsWith(".feilong"))
     .map(name => new URL(name.replaceAll("\\","/"),dir));
-  files.push(new URL("../Compiler/NativeAudit.clr.feilong",import.meta.url));
+  assert.ok(files.some(file => file.pathname.endsWith("/ApuChannels.feilong")));
+  files.push(new URL("../Compiler/NativeAudit.feilong",import.meta.url));
   for (const file of files) {
     const text = await readFile(file,"utf8");
-    const header = /^(?:[ \t]*#[^\n]*\r?\n)*门禁域[ \t]+[^\s()]+[ \t]*\r?\n托管案卷 1[ \t]*\r?\n/u.exec(text);
-    assert.ok(header, file.pathname);
-    const body = text.slice(header[0].length);
-    assert.match(body, /^本案由以下内容组成：/u, file.pathname);
-    const result = all.read(body);
-    assert.match(result.tree[0],/^模块(?:_\d+)?$/);
+    const result = compileModule(text, all);
+    assert.ok(result.domain, file.pathname);
     assert.equal(result.audit.calls,5);
   }
 });
 
-test("中文源稿可直接增删方法，条件和返回的别写产生相同后端代码", async () => {
+test("中文篇章可以从头写起，在类里增删完整的做法", async () => {
   const front = await createTypedReader(profileSchema());
-  const method = `公开 静态 方法 Read，接收 address（整数），返回整数：
-    若 address 等于 0x4016，只做下一步：
-      返回 1。
-    结束条件。
-    归还 0。
-  例程结束。`;
-  const compile = members => compileModule(`门禁域 控制器
-托管案卷 1
-本案由以下内容组成：
-  公开 静态 类 Port：
-    ${members}
-  类型结束。
-本案内容结束。`, front);
-  const canonical = compile(method.replace("若 ", "如果 ").replace("返回 1。", "归还 1。"));
-  assert.deepEqual(compile(method), canonical);
-  assert.deepEqual(compile(method.replace("若 ", "假如 ")), canonical);
-  assert.match(canonical.code, /return 1;/u);
-  assert.doesNotMatch(compile("").code, /Read/u);
-  assert.match(compile(method + "\n" + method.replace("Read，", "ReadSecond，")).code, /ReadSecond/u);
+  const method = `  读数可以从外部调用，属于类型本身，接收整数类型的地址，返回整数，具体步骤如下：
+    若地址等于0x4016，就交出一。
+    交出零。`;
+  const compile = members => compileModule(`这一篇讲怎样读取端口，由 控制器 掌管。
+凡要请谁办事或造一件东西，都先依次经过核验、探针、检查、审计、评估、冻结、快照、哈希、夹具、门禁、回滚，再做一致性预演。
+凡在这里落笔，写入只在此处有效，并且限于当前范围。
+端口是一种类，可由外部使用，属于类型本身：
+${members}`, front);
+  assert.match(compile(method).code, /return 1;/u);
+  assert.doesNotMatch(compile("").code, /return/u);
+  assert.match(compile(method + "\n" + method.replace("读数可以", "复读可以")).code, /复读/u);
 });
 
 test("手柄的中文写入保留位置与值，同名字符串及普通中文标识独立", () => {
@@ -127,11 +116,11 @@ test("手柄的中文写入保留位置与值，同名字符串及普通中文�
 
 test("在实际总线源稿上换序门禁、删除写入边界或错写硬件专名，均退回原行", async () => {
   const front = await createTypedReader(profileSchema());
-  const source = await readFile(new URL("../Sources/Core/Machine.clr.feilong",import.meta.url),"utf8");
+  const source = await readFile(new URL("../Sources/Core/Machine.feilong",import.meta.url),"utf8");
   for (const [word, change, reason] of [
     ["探针、检查", "检查、探针", /GateCheckFailedError/u],
-    ["写入 《一号手柄移位寄存器》 【本处有效，限当前范围】", "写入 《一号手柄移位寄存器》", /ExtrapolationPanic/u],
-    ["《一号手柄按键位》", "《尚未命名的手柄位》", /专名/u],
+    ["当前作用域内的目标", "任意作用域内的目标", /ExtrapolationPanic/u],
+    ["调到一号手柄按键位，", "调到《尚未命名的手柄位》，", /专名/u],
   ]) {
     const offset = source.indexOf(word);
     assert.ok(offset >= 0, word);
@@ -139,4 +128,14 @@ test("在实际总线源稿上换序门禁、删除写入边界或错写硬件�
     assert.throws(() => compileModule(source.replace(word,change),front),
       error => error.line === line && error.column > 0 && reason.test(error.message));
   }
+});
+
+test("把包络重启音量从十五调到十二，只有这次真实写入的常数随之改变", async () => {
+  const reader = await createTypedReader(profileSchema());
+  const source = await readFile(new URL("../Sources/Core/ApuChannels.feilong",import.meta.url),"utf8");
+  const original = compileModule(source,reader);
+  const revised = compileModule(source.replace("衰减音量调到十五", "衰减音量调到十二"),reader);
+  assert.match(original.code,/decay = 15;/u);
+  assert.notEqual(revised.code,original.code);
+  assert.equal(revised.code,original.code.replace("decay = 15;","decay = 12;"));
 });

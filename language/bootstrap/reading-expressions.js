@@ -14,6 +14,8 @@
   const interval = new RegExp("「(" + name + ")」在(" + count + ")至(" + count + ")之间", "uy");
   const input = new RegExp("输入口「(" + name + ")」的读数", "uy");
   const opposite = new RegExp("「(" + name + ")」的相反数","uy");
+  const remainder = new RegExp("「(" + name + ")」除以\\s*(" + count + ")\\s*后的余数", "uy");
+  const endAddress = /的格中的值|的格中(?=读出|取出|读取)|的格子(?:里的值|中的值)?/uy;
   const definition = new RegExp("(?:这里说的|所谓)「(" + name + ")」，(?:指的是|就是)([^。\r\n]+)。|要算出「(" + name + ")」，就取([^。\r\n]+)。","uy");
   const inputPorts = new Map(Object.entries({累加器原值:"a", 操作数字节:"value", 状态原字节:"status", 当前指令编号:"op", 索引寄存器原值:"x",
     最高分记录:"best", 玩家指令:"command", 方向按键:"key"}));
@@ -27,6 +29,15 @@
   const joinedNumber = new RegExp("(加上|减去|乘以|除以|不超过|不低于|不等于|大于|小于|等于|模)(" + count + ")(?=$|[\\s。，；]|加上|减去|乘以|除以|并且|或者)", "uy");
   const common = new RegExp("「(" + name + ")」和「(" + name + ")」从第(" + count + ")位到第(" + count + ")位(?:共有|都置一)的位值", "uy");
   const numerals = "零一二三四五六七八九";
+  const digitRange = new RegExp("^从第(" + count + ")位到第(" + count + ")位逐位比较「(" + name + ")」和「(" + name + ")」，把两边同为一的位留下，记作「(" + name + ")」。$","u");
+  const scaleBit = new RegExp("^把「(" + name + ")」左移(" + count + ")位，所得的位值记作「(" + name + ")」。$","u");
+  const readPort = new RegExp("^从「(" + name + ")」输入口读到的数，记作「(" + name + ")」。$","u");
+  const byteReceipt = /^回执从低位起依次填入(「[^」]+」(?:、?「[^」]+」)*和「[^」]+」)，每项占一个字节。填好后，送到主机的「([^」]+)」一栏。$/u;
+  const flag = new RegExp("^「(" + name + ")」(为零|非负)时，把「(" + name + ")」置一，否则清零。$","u");
+  const compareFlag = /^如果「([^」]+)」与「([^」]+)」(相同|不同)，就把「([^」]+)」记为一，否则记为零。$/u;
+  const bothFlags = /^只有「([^」]+)」和「([^」]+)」都成立，才把「([^」]+)」置一，其余情况清零。$/u;
+  const sum = /^「([^」]+)」是(「[^」]+」(?:、?「[^」]+」)*和「[^」]+」)的和。$/u;
+  const subtractKept = new RegExp("^从「(" + name + ")」的低(" + count + ")位里减去它的低(" + count + ")位，所得的差记作「(" + name + ")」。$","u");
   const articleTitle = /^《([^《》\s。#]+)》$/u;
   const boundaries = /[〈〉]|第(?:[0-9零一二三四五六七八九十两]+格|〈)|输入口「|送到主机的「|从零起抽一个小于|」的(?:相反数|[低第])|」已|」从第|」和「|」栏|」在|」指向的格子|」往[前后]|地址为|(?:这里说的|所谓|要算出)「/u;
 
@@ -48,13 +59,43 @@
 
   /** 自述、行注释和随记中的句子照录；双引号正文也以原拼法交还归档。 */
   function noteEnd(source, cursor) {
-    const next = source.indexOf("\n", cursor);
-    return next < 0 ? source.length : next;
+    const end = /[\r\n]/gu;
+    end.lastIndex = cursor;
+    return end.exec(source)?.index ?? source.length;
+  }
+
+  /** 将逐位比对、字节回执等完整句子的各项读数按原顺序交给整数表达式。 */
+  function numberSentence(line, problemAt, offset) {
+    const range = digitRange.exec(line);
+    if (range) return "把「" + range[5] + "」记作「" + range[3] + "」和「" + range[4] + "」从第" + range[1] + "位到第" + range[2] + "位共有的位值。";
+    const shifted = scaleBit.exec(line);
+    if (shifted) return "把「" + shifted[3] + "」记作「" + shifted[1] + "」从第" + shifted[2] + "位起放。";
+    const port = readPort.exec(line);
+    if (port) return "把「" + port[2] + "」记作输入口「" + port[1] + "」的读数。";
+    const condition = flag.exec(line);
+    if (condition) return "把「" + condition[3] + "」记作「" + condition[1] + "」" + (condition[2] === "为零" ? "等于" : "不低于") + "零。";
+    const comparison = compareFlag.exec(line);
+    if (comparison) return "把「" + comparison[4] + "」记作「" + comparison[1] + "」 " + (comparison[3] === "相同" ? "等于" : "不等于") + " 「" + comparison[2] + "」。";
+    const both = bothFlags.exec(line);
+    if (both) return "把「" + both[3] + "」记作「" + both[1] + "」 并且 「" + both[2] + "」。";
+    const total = sum.exec(line);
+    if (total) return "把「" + total[1] + "」记作 " + [...total[2].matchAll(/「([^」]+)」/gu)].map(item=>item[0]).join(" 加上 ") + "。";
+    const kept = subtractKept.exec(line);
+    if (kept) return "把「" + kept[4] + "」记作「" + kept[1] + "」的低" + kept[2] + "位 减去 「" + kept[1] + "」的低" + kept[3] + "位。";
+    const receipt = byteReceipt.exec(line);
+    if (!receipt) return null;
+    // 操作数可以来自一般整数程序；逐项截取低八位，负数也按补码字节装入。
+    const fields = [...receipt[1].matchAll(/「([^」]+)」/gu)];
+    if (fields.length > 32) problemAt("QuotaError","一份整数回执最多能装三十二个字节。",offset);
+    const result = fields.map(([_, term], i) =>
+      "( ( " + term + " % 256 + 256 ) % 256 ) * " + (1n << BigInt(i * 8))).join(" + ");
+    return "在「" + (outputPorts.get(receipt[2]) ?? receipt[2]) + "」一栏记下 " + result + "。";
   }
 
   /** 可读拼法到基本算式的坐标对应，只在确实出现这种拼法时分配。 */
   function prepare(source, limit, problemAt, cells = new Map(), definitions = new Map()) {
-    if (!boundaries.test(source) && !/」(?:加上|减去|乘以|除以|不超过|不低于|不等于|大于|小于|等于|模)/u.test(source) && !definitions.size) return null;
+    const numberPhrases = /两边同为一的位留下|所得的位值记作|所得的差记作|输入口读到的数|回执从低位起依次填入|置一，否则清零|否则记为零|其余情况清零|」的和。|」(?:加上|减去|乘以|除以|不超过|不低于|不等于|大于|小于|等于|模)/u;
+    if (!boundaries.test(source) && !numberPhrases.test(source) && !definitions.size) return null;
     const chunks = [], offsets = [], protectedRanges = [], groups = [];
     let plain = 0, cursor = 0, lineStart = true;
     let definitionSize = 0;
@@ -86,6 +127,16 @@
       const ch = source[cursor];
       if (ch === "\n" || ch === "\r") { lineStart = true; cursor++; continue; }
       if (ch === " " || ch === "\t") { cursor++; continue; }
+      if (lineStart && "从把回「如只".includes(ch)) {
+        const end = noteEnd(source,cursor);
+        const line = source.slice(cursor,end).trimEnd();
+        const rewritten = numberSentence(line,problemAt,cursor);
+        if (rewritten) {
+          const reduced = prepare(rewritten,limit,(code,message)=>problemAt(code,message,cursor),cells,definitions);
+          put(line.length,reduced?.text ?? rewritten);
+          continue;
+        }
+      }
       if (lineStart && ch === "《") {
         const end = noteEnd(source, cursor);
         if (articleTitle.test(source.slice(cursor, end).trimEnd())) {
@@ -165,11 +216,13 @@
         put(3," [ ");
         continue;
       }
-      if (groups.at(-1)?.article && source.startsWith("的格子",cursor)) {
-        groups.pop();
-        const length = source.startsWith("里的值",cursor+3) || source.startsWith("中的值",cursor+3) ? 6 : 3;
-        put(length," ] ");
-        continue;
+      if (groups.at(-1)?.article) {
+        const closing = at(endAddress, source, cursor);
+        if (closing) {
+          groups.pop();
+          put(closing[0].length, " ] ");
+          continue;
+        }
       }
       if (source.startsWith("取相反数〈", cursor)) {
         groups.push({cell:false, start:cursor});
@@ -177,6 +230,12 @@
         continue;
       }
       if (ch === "「") {
+        const residue = at(remainder, source, cursor);
+        if (residue) {
+          const dividend = definitions.get(residue[1]) ?? residue[1];
+          put(residue[0].length, " ( " + dividend + " % " + valueOf(residue[2]) + " ) ");
+          continue;
+        }
         const fact = at(evidence, source, cursor);
         if (fact) {
           const query = fact[2] === "已经找到目标" ? "已经命中" : "确认未见";
