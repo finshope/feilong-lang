@@ -93,7 +93,7 @@ async function buildWorkbench(selfHost) {
   const snake = await readText("projects/snake/snake.feilong");
   // 词典由实际可编译的拼法生成，离线白皮书与 CLI 的词表同源。
   const glossary = ["## 可换写的近义词速查", "", "| 规范拼法 | 同义拼法 |", "| --- | --- |",
-    ...FeilongWords.groups.map(([term,...aliases]) => "| "+(term==="||" ? "逻辑或（双竖线）" : term)+" | "+aliases.join("、")+" |")].join("\n");
+    ...FeilongWords.lookup().map(([term,...aliases]) => "| "+(term==="||" ? "逻辑或（双竖线）" : term)+" | "+aliases.join("、")+" |")].join("\n");
   const paper = article(await readText("docs/WHITEPAPER.md")+"\n\n"+glossary);
   const template = await readText("projects/workbench/workbench.template.html");
   const examples = {};

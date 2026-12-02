@@ -16,7 +16,7 @@ globalThis.installFeilong = function installFeilong() {
   });
   const magnitudeLimit = 1n << BigInt(limits.bits);
   const safePortLimit = BigInt(Number.MAX_SAFE_INTEGER);
-  const gateActions = Object.freeze(["核验", "探针", "检查", "审计", "评估", "冻结", "快照", "哈希", "夹具", "门禁", "回滚"]);
+  const {gateActions} = FeilongProse;
   const proofQueries = new Set(["确认未见", "已经命中"]);
   const permits = globalThis.FeilongPermits;
   // 装载验证器拥有签发原件，和可用于源码调试的公开指令对象分开保存。

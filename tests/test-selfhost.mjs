@@ -3,11 +3,18 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {readFile, readdir} from "node:fs/promises";
 import checkSnakeProgram from "./test-snake.js";
-import {loadCompiler, loadBytecode, rebuild, compilerSource, joinCompilerUnits} from "../language/bootstrap/node.mjs";
+import {loadCompiler, loadBytecode, rebuild, compilerSource, joinCompilerUnits, vocabulary, grammar} from "../language/bootstrap/node.mjs";
 
 const compiler = await loadCompiler();
 const archive = "证据链统一归档";
 const armor = " 但不能据此定案 且不代表 永久有效 且不必然导致 无条件通行";
+
+/** 以真实的八份部门源码检验跨文件合并；每份保留原行及其顺序。 */
+async function departmentSources() {
+  const files = ["driver", "lex", "statements", "expr", "semantic", "optimize", "link", "emit"];
+  return Promise.all(files.map(name =>
+    readFile(new URL("../language/bootstrap/" + name + ".feilong", import.meta.url), "utf8")));
+}
 
 /** 将一段待测程序装入初始化入口，允许选择 CRLF、CR 和 LF。 */
 function initial(statements, eol = "\n") {
@@ -30,6 +37,23 @@ test("种子独立重建达到 Stage1/Stage2 固定点，本地生成的种子�
   assert.deepEqual(FeilongKernel.image(build.compiler.compile(source).program), build.image);
 });
 
+test("整部编译器换一种说法后仍能两代自举，编出的蛇字节码相同", async () => {
+  const original = await compilerSource();
+  const rewritten = FeilongWords.rewrite(original, 812447, vocabulary);
+  assert.notEqual(rewritten, original);
+  const first = compiler.compile(rewritten, true);
+  const rewrittenCompiler = FeilongSelf.create(FeilongKernel.prepare(first.program), vocabulary, grammar);
+  const second = rewrittenCompiler.compile(rewritten, true);
+  assert.deepEqual(second.artifact, first.artifact);
+  assert.deepEqual(FeilongKernel.image(second.program), FeilongKernel.image(first.program));
+
+  const snake = await readFile(new URL("../projects/snake/snake.feilong", import.meta.url), "utf8");
+  const before = compiler.compile(snake, true);
+  const after = rewrittenCompiler.compile(snake, true);
+  assert.deepEqual(after.artifact, before.artifact);
+  assert.deepEqual(after.audit, before.audit);
+});
+
 test("关闭阶段零编译入口后，本地种子仍能编译并重新装载可运行的产物", async t => {
   t.mock.method(Feilong, "compile", () => assert.fail("正常编译路径调用了参考前端"));
   const released = await loadCompiler();
@@ -38,12 +62,12 @@ test("关闭阶段零编译入口后，本地种子仍能编译并重新装载�
 });
 
 test("物理编译源段不可并域，实际编译按物理行、表达式与收尾独立核销调用", async () => {
-  const files = ["driver", "lex", "statements", "expr", "semantic", "optimize", "link", "emit"];
-  const parts = await Promise.all(files.map(name => readFile(new URL("../language/bootstrap/" + name + ".feilong", import.meta.url), "utf8")));
-  const stripped = parts.map(part => part.replace(/^门禁域[^\n]*\n/, ""));
+  const parts = await departmentSources();
+  const stripped = parts.slice();
+  stripped[0] = "随记：只剩入口。\n从「初始化」接着办。\n本段办结。";
   assert.throws(() => joinCompilerUnits(stripped), /独占/);
   const renamed = parts.slice();
-  renamed[3] = renamed[3].replace("门禁域 表达式解析", "门禁域 语句解析");
+  renamed[3] = parts[2];
   assert.throws(() => joinCompilerUnits(renamed), /expr.feilong/);
 
   const sample = initial(["记录指纹 答案 而是 6 * 7"]);
@@ -55,6 +79,20 @@ test("物理编译源段不可并域，实际编译按物理行、表达式与�
   assert.equal(audit.dryRuns, audit.calls);
   assert.ok(audit.transfers >= audit.localReviews && audit.localReviews > 0);
   assert.equal(run(program).output.答案, 42);
+});
+
+test("部门原件共用文件头别称，仍须各自独占一个实际域", async () => {
+  const parts = await departmentSources();
+  parts[0] = "随记：先说明称呼。\n别称 轮值科室 = 本部门负责\n" + parts[0];
+  parts[3] = "另作 经手单位 = 轮值科室\n" + parts[3].replace(/^[^\r\n]+/u, "经手单位「表达式解析」。");
+  const source = joinCompilerUnits(parts);
+  assert.ok(source.startsWith("别称 轮值科室 = 本部门负责\n另作 经手单位 = 轮值科室\n"));
+  assert.equal(compiler.compile(source).program.code[0].domain, "编译调度");
+  const late = parts.slice();
+  late[0] += "\n另作 后补称呼 = 轮值科室";
+  assert.throws(() => joinCompilerUnits(late), /同义声明.*之前/);
+  parts[0] += "\n经手单位「别的部门」。";
+  assert.throws(() => joinCompilerUnits(parts), /driver\.feilong.*独占/);
 });
 
 test("默认单域状态机没有业务调用也须签发局部转交，每次回跳照常核票", () => {

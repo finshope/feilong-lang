@@ -23,30 +23,48 @@ async function read(name) {
 export const vocabulary = JSON.parse(await read("tokens.json"));
 export const grammar = JSON.parse(await read("grammar.json"));
 
-/** 核对每个物理文件的所属域，然后拼接；词法、语法和域间的控制边仍由编译器验证。 */
+/** 用正式行文与词表规则核对每个原件的域声明；拼接交付的仍是带原标点的源稿。 */
+function verifyUnitDomain(source, filename, domain, lastDeclarationLine) {
+  const prose = FeilongProse.read(source, vocabulary);
+  const text = prose?.text ?? source;
+  const terms = FeilongWords.profile(text, vocabulary);
+  const statements = text.split("\n").map((line, i) => ({line:i + 1, text:line.split("#", 1)[0].trim()}))
+    .filter(row => row.text && !terms.headers.has(row.line));
+  const declarations = statements.filter(row => terms.canonical(row.text.split(/[ \t]+/, 1)[0]) === "门禁域");
+  const first = declarations[0];
+  const words = (first?.text ?? "").split(/[ \t]+/);
+  if (declarations.length !== 1 || first !== statements[0] || words.length !== 2 || words[1] !== domain) {
+    throw new Error(filename + " 须独占「" + domain + "」域，并在首条语句前声明。");
+  }
+  if (lastDeclarationLine && lastDeclarationLine >= (prose?.point(first.line, 1).line ?? first.line)) {
+    throw new Error(filename + " 的同义声明应写在本部门首条业务语句之前。");
+  }
+}
+
+/** 合并八个源段的文件头。所有部门使用同一批别称，保留物理文件边界以验证签发者。 */
 export function joinCompilerUnits(sections) {
   assert.equal(sections.length, units.length, "编译器源段清单不完整");
   const declarationsAtTop = [];
   const bodies = [];
-  for (const [i, [name, domain]] of units.entries()) {
-    const terms = FeilongWords.profile(sections[i],vocabulary);
-    const physical = sections[i].split(/\r\n?|\n/);
-    for (const line of terms.headers.keys()) {
-      declarationsAtTop.push(physical[line-1]);
-      physical[line-1] = "";
+  const lastDeclarations = [];
+  for (const section of sections) {
+    const physical = section.split(/\r\n?|\n/);
+    let lastDeclaration = 0;
+    for (const [index, line] of physical.entries()) {
+      if (!FeilongWords.isDeclaration(line)) continue;
+      declarationsAtTop.push(line);
+      physical[index] = "";
+      lastDeclaration = index + 1;
     }
-    const body = physical.join("\n").trimEnd();
-    bodies.push(body);
-    const lines = body.split("\n").map(line => line.split("#",1)[0].trim()).filter(Boolean);
-    const isDomain = line => terms.canonical(line.split(/[ \t]+/,1)[0]) === "门禁域";
-    const first = (lines[0] || "").split(/[ \t]+/);
-    if (lines.filter(isDomain).length !== 1 || !isDomain(lines[0] || "") || first.length !== 2 || first[1] !== domain) {
-      throw new Error(name + " 须独占「" + domain + "」域，并在首条语句前声明。");
-    }
+    bodies.push(physical.join("\n").trimEnd());
+    lastDeclarations.push(lastDeclaration);
   }
-  const merged = [...declarationsAtTop,bodies.join("\n\n")].join("\n")+"\n";
-  if (declarationsAtTop.length) FeilongWords.profile(merged,vocabulary);
-  return merged;
+  const header = declarationsAtTop.length ? declarationsAtTop.join("\n") + "\n" : "";
+  for (const [i, [filename, domain]] of units.entries()) {
+    const lastDeclarationLine = lastDeclarations[i] ? declarationsAtTop.length + lastDeclarations[i] : 0;
+    verifyUnitDomain(header + bodies[i], filename, domain, lastDeclarationLine);
+  }
+  return header + bodies.join("\n\n") + "\n";
 }
 
 /** 返回可直接送入原始或自举编译器的完整肥龙语案卷。 */

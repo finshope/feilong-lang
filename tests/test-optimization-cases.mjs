@@ -8,6 +8,11 @@ const example = await readFile(new URL("../examples/恒为一重审.feilong",imp
 const result = build.compiler.compile(example,true);
 const cases = result.casebook;
 const archive = "证据链统一归档";
+// 在本次真实编译器的基本语句上定位测试改动，部门采用哪种表述不影响故障注入位置。
+const basicText = FeilongProse.read(build.source, vocabulary).text;
+const compilerTerms = FeilongWords.profile(basicText, vocabulary);
+const compilerListing = basicText.split("\n").map(line =>
+  line.split("#", 1)[0].split(" ").map(compilerTerms.canonical).join(" ")).join("\n");
 
 /** 直接驱动一个真实回调，返回已提交的状态和逐笔门禁计数。 */
 function stepEntry(vm, name) {
@@ -17,8 +22,8 @@ function stepEntry(vm, name) {
 
 /** 用实际的阶段零生成变体编译器，以检验改写或签收点退件后的行为。 */
 function changed(before,after) {
-  assert.ok(build.source.includes(before));
-  const source = build.source.replace(before,after);
+  assert.equal(compilerListing.split(before).length, 2, "测试改动应恰好命中一处编译操作");
+  const source = compilerListing.replace(before,after);
   return FeilongSelf.create(FeilongKernel.prepare(Feilong.compile(source)),vocabulary,grammar);
 }
 
@@ -84,13 +89,13 @@ test("不合法常量候选的首次值分叉归档，基线仍可执行", () =>
 });
 
 test("后端在签收前重写候选，即使等值重写也使裁定失效", () => {
-  const anchor="核验 [1190000 + 收案索] 只能证明 本案准予编码";
+  const anchor="核验 [ 1190000 + 收案索 ] 只能证明 本案准予编码";
   const altered=changed(anchor,"存证 [内读] 而是 [内读]\n"+anchor);
   assert.throws(()=>altered.compile(example),{code:"StaleRulingError"});
 });
 
 test("后端直接绕过裁定读取未经放量的候选，归档时拒绝产物", () => {
-  const anchor="核验 [1190000 + 收案索] 只能证明 本案准予编码";
+  const anchor="核验 [ 1190000 + 收案索 ] 只能证明 本案准予编码";
   const altered=changed(anchor,"证据链转交 本案准予编码");
   assert.throws(()=>altered.compile(example),{code:"StaleRulingError"});
 });

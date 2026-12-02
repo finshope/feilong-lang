@@ -21,9 +21,9 @@ function execute(program) {
 
 test("八个独立文件和具名域均参与真实自举，控制、返回与跨部门数据全有十一项回执", async () => {
   const source = await compilerSource();
-  const domains = [...source.matchAll(/^门禁域 (\S+)$/gm)].map(match => match[1]);
+  const {program, audit, folds} = compile(source);
+  const domains = [...new Set(program.code.map(row => row.domain))];
   assert.deepEqual(domains, ["编译调度","词法扫描","语句解析","表达式解析","语义核验","代码优化","标签链接","后端编码"]);
-  const {audit, folds} = compile(source);
   assert.ok(folds > 0);
   for (const name of domains.slice(1)) assert.ok(audit.byDomain[name]);
   assert.ok(audit.dataTransfers > audit.calls);
@@ -84,9 +84,14 @@ test("FLBC/2 后端编码真实的变长节点，拒绝损坏的布局并支持�
 });
 
 test("保留八个部门名字并在调度域代写后端指令，导出时因实际写者不符退件", () => {
-  const insertAt = "先灰度再放量 编码指令文件\n";
-  assert.ok(build.source.includes(insertAt));
-  const falsified = build.source.replace(insertAt, insertAt + "存证 [1300000] 而是 [1300000]\n");
+  const {program} = compile(build.source);
+  const backend = program.labels.get("编码指令文件");
+  const handoff = program.code.find(row => row.domain === "编译调度" &&
+    row.op === "先灰度再放量" && row.target === backend);
+  assert.ok(handoff);
+  const lines = build.source.split("\n");
+  lines.splice(handoff.line, 0, "存证 [1300000] 而是 [1300000]");
+  const falsified = lines.join("\n");
   const image = FeilongKernel.prepare(Feilong.compile(falsified));
   const candidate = FeilongSelf.create(image, vocabulary, grammar);
   assert.throws(() => candidate.compile(fixture(["记录指纹 数量 而是 1"])), /后端编码.*写入凭证/);

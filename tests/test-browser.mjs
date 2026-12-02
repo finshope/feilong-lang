@@ -530,7 +530,10 @@ async function checkIntroduction(page, waitFor) {
     const file = "肥龙语自我介绍.feilong";
     const draft = (await readFile(new URL("../examples/" + file, import.meta.url), "utf8")).replace(/\r\n/g, "\n");
     const [preface] = draft.split("\n", 1);
-    const paragraphs = [...draft.matchAll(/^我说：“([^”]+)”[。]?$/gm)].map(match => match[1]);
+    const speech = text => [...text.matchAll(/^(\S+?)：“([^”]+)”[。]?$/gm)]
+        .filter(match => FeilongWords.forms("我说").includes(match[1]));
+    const originalSpeech = speech(draft);
+    const paragraphs = originalSpeech.map(match => match[2]);
     assert.ok(paragraphs.length > 1);
     const receipt = "document.getElementById('run-receipt')";
     const summary = `/初始化运行通过.*仅限本次/.test(${receipt}.textContent)`;
@@ -558,6 +561,15 @@ async function checkIntroduction(page, waitFor) {
     await click(page, "#next-frame");
     await waitFor(`!step.disabled && Number(document.getElementById('frame').textContent) === ${frame + 1}`);
     assert.equal(await page.js(`${receipt}.innerText`), visible);
+
+    await click(page, "#rewrite-words");
+    await waitFor("!document.getElementById('undo-rewrite').hidden && step.disabled");
+    const changedSpeech = speech(await page.js("source.value"));
+    assert.deepEqual(changedSpeech.map(match => match[2]), paragraphs);
+    assert.ok(changedSpeech.every((match, i) => match[1] !== originalSpeech[i][1]));
+    await click(page, "#compile");
+    await waitFor(`${pending} && ${summary}`);
+    assert.deepEqual((await page.js(`${receipt}.innerText`)).split("\n\n").slice(0,-1), [preface, ...paragraphs]);
 
     const revision = "开户先问一句。# 这行按原话留档。";
     const modified = draft.replace(paragraphs[0], revision).replace("记作三份", "记作五份");

@@ -163,7 +163,10 @@ test("自述只有真实初始化归档才生成宿主回执，FLBC 重装后须
 test("自我介绍随算账归档签发，改稿、换词和 FLBC 重装保留实际段落", async () => {
   const source = await readFile(new URL("../examples/肥龙语自我介绍.feilong", import.meta.url), "utf8");
   const [preface] = source.split(/\r?\n/, 1);
-  const paragraphs = [...source.matchAll(/^我说：“([^”]+)”[。]?\r?$/gm)].map(match => match[1]);
+  const speech = text => [...text.matchAll(/^(\S+?)：“([^”]+)”[。]?\r?$/gm)]
+    .filter(match => FeilongWords.forms("我说").includes(match[1]));
+  const quotes = speech(source);
+  const paragraphs = quotes.map(match => match[2]);
   assert.ok(paragraphs.length > 1, "样例应展示多个介绍段落");
   const changedParagraph = "这笔账就算到这里。# 核验（审计、评估）！这里只记原话。";
   const changed = source.replace(paragraphs[0], changedParagraph).replace("记作三份", "记作五份");
@@ -172,7 +175,8 @@ test("自我介绍随算账归档签发，改稿、换词和 FLBC 重装保留�
   const withCommand = changed.replace(closing, "请 存证 [23] 而是 1。\n$&");
   const rewritten = FeilongWords.rewrite(withCommand, 9182, vocabulary);
   assert.notEqual(rewritten, withCommand);
-  assert.ok(rewritten.includes(`我说：“${changedParagraph}”`));
+  assert.deepEqual(speech(rewritten).map(match => match[2]), changedParagraphs);
+  assert.ok(speech(rewritten).every((match, i) => match[1] !== quotes[i][1]));
 
   for (const [draft, expectedParagraphs, pending] of [
     [source, paragraphs, 2],

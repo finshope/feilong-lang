@@ -94,9 +94,9 @@ async function rewriteFile([file,...args]) {
   console.error("换词种子 " + seed);
 }
 
-/** 规范词与同义拼法共用这一份可执行词典。 */
+/** 查询客体关键词和自然行文词族。 */
 function showWords(term) {
-  const groups=FeilongWords.groups.filter(group => !term || group.includes(term));
+  const groups=FeilongWords.lookup(term);
   if (!groups.length) throw Error("词表中没有登记「"+term+"」。");
   console.log(groups.map(group=>group.join("　")).join("\n"));
 }

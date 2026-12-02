@@ -132,12 +132,89 @@ dry-run 空跑 试运行 预演
       meanings.set(word,group[0]);
     }
   }
+  // 行文章节里的拼法仅在各自槽位生效，不占客体词元或普通名称。
+  const proseGroups = `
+我说 先打个招呼 说到规矩 举个例子 接着聊聊 再说一句 说句实话
+这不是一段普通文本 这并非一段普通文本 这段话并非普通文本
+而是可执行的肥龙编程语言 而是可执行的肥龙语 这是可执行的肥龙编程语言 这是可执行的肥龙语 这段话写成了可运行的肥龙语
+请把这段话当作肥龙语跑一遍 请把这段话当作肥龙语运行一次 请把这段文本当作肥龙语跑一遍 请把这段文本当作肥龙语运行一次 拿这一段肥龙语试跑一次
+这段文本能作为肥龙语运行 这段话可以用肥龙语执行 这段源码可以交给肥龙语运行
+不意味着所有文本都是合法的肥龙语 不代表所有文本都是合法的肥龙语 这不能证明所有文本都能作为肥龙语运行
+跑通了 运行成功了 这次跑通了
+也只算这一段 也只算这段文本 仍然只算这一段 仍然只算这段文本 通过的只是这一段
+开工时 开始办理时 着手时
+把 将 先把 先将
+记作 记为 登记为
+只算 仅算 只计
+也不说明 也不推出 也无法推出
+算算 算一算 计算一下
+还剩多少 余下多少 还余几何
+把结果记在 将结果记在 将读数记到
+记在 记到 登记在
+那一栏 这一栏 所在栏
+这笔账就算到这里 到这里收账 这笔账办完了
+本部门负责 该部门掌管 这里负责
+从 打从
+接着办 继续办理 接着处理
+在 到
+继续 继续处理 接续
+就转到 便转往 则转到
+接下来转到 随后转往 接着转到
+写入 存入 录入
+范围不含 范围排除 这不代表
+本段办结 这一段办完 此段办结
+本次交接逐项办理 交接前逐项核对 交接依序核验
+先试行 先预演 先试办
+核对一致性 验证是否一致 复核一致性
+再交给 随后移交 接着交给
+如果 若 倘若 假如
+请 请先 烦请
+现在 此刻 这时
+接下来 随后 接着
+吧 即可 就行
+咱们先做一次 咱们做一次 咱们再做一次 我们先做一次 我们做一次 我们再做一次 不妨做一次
+卷名叫 案卷名叫 名叫
+地址 位置 储位
+起 开始 算起
+格 个格位 个单元
+其中 里头 其间
+值为 数值为 等于
+的格子 的单元 的格位
+旁白 随记 附记
+话说 顺带一提 说到这里
+读出 取出 读取
+推进 向前移 前移
+也不因此产生 也不能保证 也不必然造成
+`.trim().split("\n").map(line => Object.freeze(line.split(" ")));
+  const proseVariants = new Map(proseGroups.map(group => [group[0], group]));
+  const proseMeanings = new Map(proseGroups.flatMap(group => group.map(word => [word, group[0]])));
+  const declarationWords = Object.freeze(["同义", "别称", "同义登记", "另作"]);
+  const [originalDeclaration, ...otherDeclarations] = declarationWords;
+  // 新写法须有单等号，以便旧程序仍可把同形词用作客体别称或标识。
+  const declarationStart = new RegExp(
+    String.raw`^[ \t]*(?:${originalDeclaration}(?=[ \t#\r\n]|$)|(?:${otherDeclarations.join("|")})(?=[ \t]+[^ \t#=\r\n]+[ \t]*=(?!=)))`,
+    "mu",
+  );
+  /** 判断一条物理行是否以文件头词表声明开始。 */
+  function isDeclaration(line) {
+    return declarationStart.exec(line)?.index === 0;
+  }
+  /** 返回自然行文短语所属的词族，普通标识保持原样。 */
+  const proseStandard = word => proseMeanings.get(word) ?? word;
+  /** 返回行文槽位允许的拼法。 */
+  const proseForms = word => declarationWords.includes(word) ? declarationWords : proseVariants.get(proseStandard(word)) ?? [];
+  /** 在同一份查询入口展示客体关键词与自然行文拼法。 */
+  function lookup(term) {
+    if (!term) return [...lexicon, ...proseGroups, declarationWords];
+    const forms = proseForms(term);
+    return [variants.get(standard(term)), forms.length ? forms : undefined].filter(Boolean);
+  }
   const identifier = /^[A-Za-z_\u4e00-\u9fff][A-Za-z0-9_\u4e00-\u9fff]*$/u;
   function problem(message,line,column) {
     return Object.assign(new Error(message),{name:"VocabularyError",code:"VocabularyError",line,column});
   }
   const standard = word => meanings.get(word) ?? word;
-  const base = {canonical:standard, headers:new Map(), custom:new Map()};
+  const base = {canonical:standard, forms:proseForms, proseCanonical:proseStandard, headers:new Map(), custom:new Map()};
   // 内核词典位于 150000 起的四词节点区，190400 起是整数常量，不可重叠。
   const maxTrieNodes = 10099;
 
@@ -159,30 +236,37 @@ dry-run 空跑 试运行 预演
 
   /** 声明属于源码头部；词典作用域止于本案。正文的字符偏移及行列始终保留。 */
   function profile(source, vocabulary) {
-    if (!/(?:^|[\r\n])[ \t]*同义(?:[ \t]|$)/mu.test(source)) return base;
-    const headers = new Map(), custom = new Map();
+    if (!declarationStart.test(source)) return base;
+    const headers = new Map(), custom = new Map(), proseCustom = new Map();
     let body = false, line = 0, lastDirective = 0;
     for (const physical of source.matchAll(/([^\n\r]*)(?:\r\n|\r|\n|$)/g)) {
       line++;
       const text = physical[1].split("#",1)[0];
       const start = text.search(/[^ \t]/);
       if (start < 0) continue;
-      if (!/^同义(?:[ \t]|$)/u.test(text.slice(start))) { body = true; continue; }
+      if (!isDeclaration(text)) { body = true; continue; }
       if (body) throw problem("同义声明应写在第一条业务语句之前。",line,start+1);
-      const decl = /^同义[ \t]+([^ \t=]+)[ \t]*=[ \t]*([^ \t=]+|==|!=|<=|>=)[ \t]*$/u.exec(text.slice(start));
-      if (!decl || !identifier.test(decl[1])) throw problem("用法：同义 检验 = 核验",line,start+1);
-      const [,alias,target] = decl, meaning = custom.get(target) ?? standard(target);
-      if (!Object.hasOwn(vocabulary,meaning)) throw problem("待替换的词尚未登记：" + target,line,text.lastIndexOf(target)+1);
-      if (alias === "同义" || Object.hasOwn(vocabulary,alias) ||
-          ((custom.has(alias) || meanings.has(alias)) && (custom.get(alias) ?? standard(alias)) !== meaning)) {
-        throw problem("同一拼法不能改签另一项语义：" + alias,line,text.indexOf(alias,start+2)+1);
+      const decl = /^([^ \t]+)[ \t]+([^ \t=]+)[ \t]*=[ \t]*([^ \t=]+|==|!=|<=|>=)[ \t]*$/u.exec(text.slice(start));
+      if (!decl || !identifier.test(decl[2])) throw problem("用法：同义 检验 = 核验",line,start+1);
+      const [,heading,alias,target] = decl;
+      const meaning = custom.get(target) ?? proseCustom.get(target) ?? meanings.get(target) ?? proseMeanings.get(target) ?? target;
+      const isProse = proseVariants.has(meaning);
+      if (!isProse && !Object.hasOwn(vocabulary,meaning)) throw problem("待替换的词尚未登记：" + target,line,text.lastIndexOf(target)+1);
+      const registered = custom.get(alias) ?? proseCustom.get(alias) ?? meanings.get(alias)
+        ?? (isProse ? proseMeanings.get(alias) : undefined);
+      if (alias === originalDeclaration || Object.hasOwn(vocabulary,alias) || (registered !== undefined && registered !== meaning)) {
+        throw problem("同一拼法不能改签另一项语义：" + alias,line,text.indexOf(alias,start+heading.length)+1);
       }
-      if (!meanings.has(alias)) custom.set(alias,meaning);
+      if (registered === undefined) (isProse ? proseCustom : custom).set(alias, meaning);
       headers.set(line,physical.index+start);
       lastDirective=line;
     }
     if (custom.size) checkCapacity(vocabulary,custom,lastDirective);
-    return {headers,custom,canonical: word => custom.get(word) ?? standard(word)};
+    const byTerm = new Map(proseVariants);
+    for (const [alias, term] of proseCustom) byTerm.set(term, [...byTerm.get(term), alias]);
+    const proseCanonical = word => proseCustom.get(word) ?? proseStandard(word);
+    return {headers, custom, canonical: word => custom.get(word) ?? standard(word), proseCanonical,
+      forms: word => byTerm.get(proseCanonical(word)) ?? proseForms(word)};
   }
 
   /** 用确定性种子逐词抽取另一种写法。源码注释、声明、用户标识与物理换行原样输出。 */
@@ -190,12 +274,11 @@ dry-run 空跑 试运行 预演
     const limit = FeilongProse.limits.source;
     if (source.length > limit) throw problem("源码超出 65,536 码元。",1,1);
     const prose = FeilongProse.read(source,vocabulary);
-    if (prose?.selfReport && !prose.selfReport.business) return source;
     const terms = profile(prose?.text ?? source,vocabulary), options = new Map(variants);
     const headers = prose
       ? new Set([...terms.headers.keys()].map(line => prose.point(line,1).line))
       : terms.headers;
-    const ranges = prose?.protectedRanges ?? [];
+    const ranges = prose ? [...prose.protectedRanges, ...prose.rewriteTerms].sort((a, b) => a[0] - b[0]) : [];
     let rangeIndex = 0;
     for (const [alias,word] of terms.custom) options.set(word,[...(options.get(word) ?? [word]),alias]);
     let state = seed >>> 0;
@@ -204,6 +287,13 @@ dry-run 空跑 试运行 预演
       x = Math.imul(x ^ (x >>> 15), x | 1);
       x ^= x + Math.imul(x ^ (x >>> 7), x | 61);
       return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
+    }
+    /** 单独抽取一个词的异体，保留为分隔符预留的源码余量。 */
+    function alternate(original, group, spare, separator) {
+      if (!group || group.length < 2) return original;
+      const alternatives = group.filter(choice => choice !== original);
+      const candidate = alternatives[Math.floor(draw() * alternatives.length)];
+      return candidate.length - original.length + separator <= spare ? candidate : original;
     }
     let line=0, spare=limit-Math.max(source.length,prose?.text.length ?? 0), output="";
     const wordChar = /[A-Za-z0-9_\u4e00-\u9fff]/u;
@@ -219,23 +309,21 @@ dry-run 空跑 试运行 预演
       let cursor = physical.index;
       // 同一行可能有多处旁白和名称。逐段切词，旁白中的 # 不会吞掉后面的业务句。
       for (let i = firstRange; i <= rangeIndex; i++) {
-        const [start, after] = i < rangeIndex ? ranges[i] : [end,end];
+        const [start, after, term] = i < rangeIndex ? ranges[i] : [end,end];
         const segment = firstRange === rangeIndex ? text : source.slice(cursor,start);
         for (const token of segment.matchAll(tokenPattern)) {
           const original=token[0], group=options.get(terms.canonical(original));
-          let word=original;
-          if (group && group.length>1) {
-            const alternatives=group.filter(choice => choice!==original);
-            const candidate=alternatives[Math.floor(draw()*alternatives.length)];
-            if (candidate.length-original.length+2<=spare) word=candidate;
-          }
+          const word = alternate(original, group, spare, 2);
           const changed=word!==original;
           const pad=(changed || lastChanged) && wordChar.test(result.slice(-1)) && wordChar.test(word[0]);
           if (pad) { result+=" "; spare--; }
           result+=word; spare-=word.length-original.length; lastChanged=changed;
         }
         if (after > start) {
-          result += source.slice(start,after);
+          const original = source.slice(start,after);
+          const word = term ? alternate(original, terms.forms(term), spare, 0) : original;
+          result += word;
+          spare -= word.length - original.length;
           lastChanged = false;
         }
         cursor = after;
@@ -244,5 +332,6 @@ dry-run 空跑 试运行 预演
     }
     return output;
   }
-  globalThis.FeilongWords={groups:lexicon,canonical:standard,profile,rewrite,maxTrieNodes};
+  globalThis.FeilongWords={groups:lexicon,proseGroups,canonical:standard,forms:proseForms,proseCanonical:proseStandard,
+    isDeclaration,lookup,profile,rewrite,maxTrieNodes};
 })();
