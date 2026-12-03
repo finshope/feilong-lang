@@ -1,5 +1,6 @@
 // 将顶格中文文章里的声明、复句及范围收束还原为叙述中间树所需的句子层级。
 import { fragment, scanTop, split } from "./managed-prose.mjs";
+import { deviceSamplingPrologues, patternOpening, selectorOpening } from "./article-expressions.mjs";
 
 const boundaries = new Map([
   ["以上是这个条件成立时的处理", "条件"], ["以上是条件不成立时的处理", "否则"],
@@ -16,6 +17,8 @@ const property = /是类型为[^。]+的属性$/u;
 const documented = /是一个供类型外读取的[^。]+属性$/u;
 export const articleValueMark = "的值是";
 export const articleBooleanMark = "取真或假";
+export const articleCallbackField = /^(.*回调)接收(.+)$/u;
+export const articleListField = "是一个列表";
 export const articleMethodAccess = new Map([
   ["对外开放", "public"], ["仅供本类型调用", "private"], ["仅供本程序集调用", "internal"],
   ["对本类型和派生类开放", "protected"], ["由类型统一提供", "static"],
@@ -26,6 +29,7 @@ const scalarTypes = new Map([
   ["一个布尔值", "布尔"], ["一个整数", "整数"], ["一个无符号整数", "无符号整数"],
   ["一个长整数", "长整数"], ["一个无符号长整数", "无符号长整数"], ["一个字节", "字节"],
   ["一个有符号字节", "有符号字节"], ["一个短整数", "短整数"], ["一个无符号短整数", "无符号短整数"],
+  ["一个无符号十六位地址", "无符号短整数"],
   ["一个单精度数", "单精度"], ["一个双精度数", "双精度"], ["一个字符串", "字符串"],
 ]);
 
@@ -45,10 +49,36 @@ export function articleType(description) {
   }
   const sequence = /^一段(只读的|可写的)(.+)序列$/u.exec(description);
   if (sequence) return (sequence[1] === "只读的" ? "只读连续区" : "连续区") + "用到元素类型" + sequence[2];
+  const list = /^一个由(.+)组成的可变列表$/u.exec(description);
+  if (list) return "可变列表用到元素类型" + articleType(list[1]);
+  const dictionary = /^一个以(.+)为键、以(.+)为值的字典$/u.exec(description);
+  if (dictionary) return "字典用到元素类型" + articleType(dictionary[1]) + "以及" + articleType(dictionary[2]);
+  const ranked = /^(?:一个)?(.+)的(二维|三维)数组$/u.exec(description);
+  if (ranked) return articleType(ranked[1]) + ranked[2] + "数组";
   const array = /^一个由(.+)组成的数组$/u.exec(description);
-  if (array) return array[1] + "数组";
+  if (array) return articleType(array[1].replace(/^(单精度|双精度)数$/u, "$1")) + "数组";
+  const integerTuple = /^一个含(.+)和(.+)两个整数的元组$/u.exec(description);
+  if (integerTuple) return "元组各项类型为一项为整数名叫" + integerTuple[1] + "以及一项为整数名叫" + integerTuple[2];
+  const recordList = /^每项包含(.+)的列表$/u.exec(description);
+  if (recordList) {
+    const fields = split(fragment(recordList[1], 0), "、").flatMap(field => split(field, "和"));
+    const typed = fields.map(field => /^(.+?)类型的(.+)$/u.exec(field.text));
+    if (typed.every(Boolean)) {
+      const members = typed.map(([, type, name]) => "一项为" + articleType(type) + "名叫" + name).join("以及");
+      return "说明 「列表项的类型」 按说明取 元组各项类型为" + members + " 最终取 可变列表用到元素类型「列表项的类型」";
+    }
+  }
+  const reference = /^(?:一个)?(.+)的引用$/u.exec(description);
+  if (reference) return "引用到 " + articleType(reference[1]) + " 的位置";
   const converter = /^一个以(.+)为输入并返回(.+)的回调$/u.exec(description);
   if (converter) return "取值过程用到元素类型" + converter[1] + "以及" + converter[2];
+  const pair = /^一个返回两项(.+)并分别记作([^和]+)和(.+)的回调$/u.exec(description);
+  if (pair) {
+    const [first, second] = pair.slice(2);
+    const type = articleType(pair[1]);
+    return "说明 「两项的类型」 按说明取 元组各项类型为一项为" + type + "名叫" + first
+      + "以及一项为" + type + "名叫" + second + "最终取 取值过程用到元素类型「两项的类型」";
+  }
   const functionType = /^一个(接收|返回)(.+)的操作过程$/u.exec(description);
   if (functionType) {
     const kind = functionType[1] === "接收" ? "操作过程" : "取值过程";
@@ -77,9 +107,11 @@ function shape(text) {
     return [signature.includes("是嵌在上文类型里的") ? "内层构件" : "构件", true];
   if (documented.test(signature)) return ["属性", false];
   if (signature.includes(articleValueMark) || signature.endsWith(articleBooleanMark))
-    return ["属性", !clauses.slice(1).some(part => starts(part.text, ["读取时给出", "内容依次为", "成立条件是", "当"]))];
+    return ["属性", !clauses.slice(1).some(part => starts(part.text, ["读取时给出", "内容依次为", "成立条件是", "当", ...deviceSamplingPrologues]))];
   if (property.test(signature)) return ["属性", !clauses.some(part => part.text.startsWith("返回"))];
   if (/^用.+来保存/u.test(text)) return ["字段", false];
+  if (articleCallbackField.test(signature) && clauses[1]?.text === "可以不设置") return ["字段", false];
+  if (signature.endsWith(articleListField) && clauses[1]?.text.startsWith("每项包含")) return ["字段", false];
   if (text === "读取时按以下步骤处理") return ["读取", true];
   if (text === "写入时按以下步骤处理") return ["写入", true];
   if (text.startsWith("一读就得到") || starts(text, ["读取保存的值", "写入时更新保存的值", "仅本类型可以写入"]))
@@ -93,16 +125,21 @@ function shape(text) {
     const hasBody = signature.endsWith("按以下步骤执行") || text.endsWith("按以下步骤处理");
     return [text.startsWith("在当前步骤中定义") ? "局部做法" : "做法", hasBody];
   }
-  if (text.startsWith("否则")) return ["否则", text === "否则" || text === otherwiseInstruction || /，(?:继续判断|只执行下一步)$/u.test(text)];
+  if (text.startsWith("否则")) {
+    const conditional = text.startsWith("否则，若") && text.endsWith("，按以下步骤处理");
+    return ["否则", conditional || text === "否则" || text === otherwiseInstruction || /，(?:继续判断|只执行下一步)$/u.test(text)];
+  }
   if (text.startsWith("若碰到") && text.includes("把它叫作")) return ["异常", true];
+  if (text.startsWith("若抛出异常，记作")) return ["异常", true];
   if (starts(text, ["若", "如果"])) return ["条件", /，(?:按以下步骤处理|才运行这段循环)$/u.test(text)];
+  if (text === "先执行一轮") return ["先行循环", true];
   if (starts(text, ["只要", "循环用", "逐项处理", "先执行一轮", "先执行一次"])) {
     if (text.endsWith("，就再执行一轮")) return ["轮后条件", false];
-    return ["循环", text === "先执行一轮" || /(?:重复以下步骤|每轮运行下面的子循环|每项执行以下步骤)$/u.test(text)];
+    return ["循环", text === "先执行一轮" || /(?:重复以下步骤|每轮只做下一步|每轮运行下面的子循环|每项执行以下步骤)$/u.test(text)];
   }
-  if (text.startsWith("根据") && text.endsWith("选择以下分支")) return ["分支组", true];
+  if (text.startsWith(selectorOpening) || (text.startsWith("根据") && text.endsWith("选择以下分支"))) return ["分支组", true];
   const branch = text.endsWith(caseInstruction) ? text.slice(0, -caseInstruction.length) : text;
-  if ((starts(branch, ["值为", "值符合"]) && branch.endsWith("时")) || branch === "其他值按以下方式处理")
+  if (branch.startsWith(patternOpening) || (starts(branch, ["值为", "值符合", "值在", "值不超过"]) && branch.endsWith("时")) || branch === "其他值按以下方式处理")
     return ["分支", true];
   if (text === "试着这样做") return ["尝试", true];
   if (text === "无论怎样都这样收尾") return ["收尾", true];
@@ -125,7 +162,8 @@ function compound(item) {
   if (!cuts.length) return;
   const original = fragment(item.text.slice(0, cuts[0][0]), item.start);
   const [kind, opened] = shape(original.text);
-  const naturalIf = kind === "条件" && item.text.startsWith("，就先", cuts[0][0]) && cuts.length > 1;
+  const conditional = kind === "条件" || original.text.startsWith("否则，若");
+  const naturalIf = conditional && item.text.startsWith("，就先", cuts[0][0]) && cuts.length > 1;
   const naturalCase = kind === "分支" && item.text.startsWith("，就", cuts[0][0]);
   const lead = naturalIf ? { ...original, text: original.text + "，按以下步骤处理" } : original;
   if (!naturalIf && !naturalCase && (!opened || !item.text.startsWith("，接下来先", cuts[0][0]))) return;
@@ -154,6 +192,7 @@ function levelBefore(kind, scopes) {
   if (["字段", "属性", "做法"].includes(kind)) return scopes.findLastIndex(scope => scope.kind === "构件" || scope.kind === "内层构件") + 1;
   if (["读取", "写入", "访问规则"].includes(kind)) return scopes.findLastIndex(scope => scope.kind === "属性") + 1;
   if (kind === "分支") return scopes.findLastIndex(scope => scope.kind === "分支组") + 1;
+  if (kind === "轮后条件" && scopes.at(-1)?.kind === "先行循环") return scopes.length - 1;
   return scopes.length;
 }
 
@@ -185,7 +224,8 @@ export function articleRows(items, fail) {
         const owner = scopes.findLastIndex(scope => scope.kind === "内层构件");
         if (owner >= 0) scopes.length = owner + 1;
       }
-      if (scopes.at(-1)?.kind !== close) fail(item, "这句话结束的范围与上文不符");
+      const current = scopes.at(-1)?.kind;
+      if (current !== close && !(current === "先行循环" && close === "循环")) fail(item, "这句话结束的范围与上文不符");
       scopes.pop();
       continue;
     }

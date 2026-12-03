@@ -41,6 +41,20 @@
   const addTo = /^把「([^」]+)」加到「([^」]+)」上。$/u;
   const subtractKept = new RegExp("^从「(" + name + ")」的低(" + count + ")位里减去它的低(" + count + ")位，所得的差记作「(" + name + ")」。$","u");
   const articleTitle = /^《([^《》\s。#]+)》$/u;
+  let infixPattern;
+
+  /** 两侧已有操作数边界时，识别连写的中缀词。引号中的名称和直接引语整体读取。 */
+  function joinedInfix(source, cursor, operandEnd) {
+    const last = source[cursor - 1];
+    if (operandEnd !== cursor && last !== "」" && !/[0-9零一二三四五六七八九十两]/u.test(last ?? "")) return null;
+    if (!infixPattern) {
+      const operators = ["+","-","*","/","%","<","<=",">",">=","==","!=","&&","||","等同于","不等于","等于","并不等于","并且","或者","模"];
+      const words = new Set(operators.flatMap(op=>FeilongWords.lookup(op).flat()).concat(operators));
+      const spellings = [...words].filter(w=>/^\p{Script=Han}+$/u.test(w)).sort((a,b)=>b.length-a.length);
+      infixPattern = new RegExp("(?:" + spellings.join("|") + ")(?=「|第|地址为|输入口|[0-9零一二三四五六七八九十两负正])","uy");
+    }
+    return at(infixPattern,source,cursor);
+  }
   const boundaries = /[〈〉]|第(?:[0-9零一二三四五六七八九十两]+格|〈)|输入口「|送到主机的「|从零起抽一个小于|」的(?:相反数|[低第])|」已|」从第|」和「|」栏|」在|」指向的格子|」往[前后]|地址为|(?:这里说的|所谓|要算出)「/u;
 
   /** 读取位号和账格中常见的个位、十位或十进制数。 */
@@ -101,10 +115,10 @@
   /** 可读拼法到基本算式的坐标对应，只在确实出现这种拼法时分配。 */
   function prepare(source, limit, problemAt, cells = new Map(), definitions = new Map()) {
     const numberPhrases = /两边同为一的位留下|所得的位值记作|所得的差记作|差值记作|」加到「|输入口读到的数|回执从低位起依次填入|置一，否则清零|否则记为零|其余情况清零|」的和。|」(?:加上|减去|乘以|除以|不超过|不低于|不等于|大于|小于|等于|模)/u;
-    if (!boundaries.test(source) && !numberPhrases.test(source) && !definitions.size) return null;
+    if (!boundaries.test(source) && !numberPhrases.test(source) && !/[」0-9零一二三四五六七八九十两][\p{Script=Han}]/u.test(source) && !definitions.size) return null;
     const chunks = [], offsets = [], protectedRanges = [], groups = [];
     let plain = 0, cursor = 0, lineStart = true;
-    let definitionSize = 0;
+    let definitionSize = 0, operandEnd = -1;
 
     function copy(end) {
       chunks.push(source.slice(plain, end));
@@ -118,6 +132,7 @@
       protectedRanges.push([cursor, cursor + length]);
       cursor += length;
       plain = cursor;
+      if (/[\])\d]\s*$/u.test(text)) operandEnd = cursor;
     }
     function valueOf(word) {
       const value = quantity(word);
@@ -190,6 +205,8 @@
         cursor = end < 0 ? source.length : end + 1;
         continue;
       }
+      const infix = joinedInfix(source,cursor,operandEnd);
+      if (infix) { put(infix[0].length," " + infix[0] + " "); continue; }
       if (source[cursor - 1] === "」" || /[0-9零一二三四五六七八九十两]/u.test(source[cursor - 1] ?? "")) {
         const operation = at(joinedNumber, source, cursor);
         if (operation) {

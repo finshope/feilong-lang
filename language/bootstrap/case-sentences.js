@@ -6,6 +6,12 @@
   const gates = /^经过([^，]+)，再做一致性预演，然后请「([^」]+)」办理$/du;
   const guardedCall = /^请「([^」]+)」之前，依次过([^，]+)十一道关，再预演一次并核对结果$/du;
   const writtenCall = /^请「([^」]+)」接手之前，先按顺序办完十一项手续。依次要([^。]+)。最后预演一次，核对交接结果$/du;
+  const nextProcedure = /^转去「([^」]+)」之前，先按顺序办完十一项手续。依次要([^。]+)。最后预演一次，核对交接结果$/du;
+
+  /** 从显式交接句中读出实际办理的流程和清单原文，两种语序交给同一个门禁检查。 */
+  function readChecklist(body) {
+    return guardedCall.exec(body) ?? nextProcedure.exec(body) ?? writtenCall.exec(body);
+  }
   const declare = /^(?:[^。]+。)*(「[^」]+」(?:(?:、|和)「[^」]+」)*)(?:只在这一笔记数，|只记下当前读数。)「([^」]+)」和「([^」]+)」另行核实$/du;
   const assigning = /^把「([^」]+)」(?:设为|记作)(.+?)(，另附三条安全保留)?$/du;
   const subjectChange = /^「([^」]+)」(?:起初是|此时取)(.+?)(，另附三条安全保留)?$/du;
@@ -300,7 +306,7 @@
     const end = start + sentence[1].length;
     const itinerary = gates.exec(body);
     if (itinerary) return gateRecords(itinerary, start, end);
-    const guarded = guardedCall.exec(body) ?? writtenCall.exec(body);
+    const guarded = readChecklist(body);
     if (guarded) return gateRecords(guarded, start, end, 2, 1);
     const boundary = scopes && declare.exec(body);
     if (boundary) {
@@ -333,7 +339,7 @@
   /** 给换词器交回实际受理人和清单原文；各项再按原有门禁含义选择动词。 */
   function callChecklist(line) {
     const body = line.trim().replace(/。$/u,"");
-    const match = guardedCall.exec(body) ?? writtenCall.exec(body);
+    const match = readChecklist(body);
     return match && {target:match[1], actions:match[2].split("、").map(term=>term.trim())};
   }
 

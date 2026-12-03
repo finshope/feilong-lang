@@ -92,6 +92,15 @@ test("文章换词保留办理动作、算式宾语和先后关系，仍逐项�
   }
 });
 
+test("印刷间换词时仍在结账段算账、在末段叮嘱",async()=>{
+  const source = await example("肥龙语自我介绍·印刷间长篇");
+  const revised = FeilongWords.rewrite(source,42,vocabulary);
+  assert.match(revised,/(?:现在来算账|该算算账了)：“印厂师傅/u);
+  assert.match(revised,/(?:临走提醒一句|末了嘱咐一句)：“临走前/u);
+  assert.deepEqual(compiler.compile(revised).program.selfReport.paragraphs,
+    compiler.compile(source).program.selfReport.paragraphs);
+});
+
 test("受限运行自述及随记保持原文", () => {
   const source = "话说，先核验，再归档。\r\n请把这段话当作肥龙语跑一遍。跑通了，也只算这一段。";
   assert.equal(FeilongWords.rewrite(source,9182,vocabulary),source);

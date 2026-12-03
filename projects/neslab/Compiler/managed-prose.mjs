@@ -1,7 +1,7 @@
 // NesLab 托管行文的句法。将声明和可独立阅读的步骤变成受检的托管操作。
 import layouts from "./clr-layouts.json" with { type: "json" };
 import { localBoundary, parseExpression } from "./expressions.mjs";
-import { articleCallbackOpening, findArticleCallback } from "./article-callback.mjs";
+import { findArticleCallback } from "./article-callback.mjs";
 import { findArticleExpressionBlock } from "./article-expressions.mjs";
 import { armor } from "./forms.mjs";
 
@@ -28,7 +28,8 @@ const statements = new Map([
 ]);
 const memberKinds = ["类", "结构", "接口", "枚举", "值记录", "引用记录", "方法", "局部方法", "构造", "属性", "字段"];
 const directAction = /^(?:(?:令|将|先取后加一|先取后减一|加一后取|减一后取)\s|【)/u;
-const punctuationPairs = new Map([["（", "）"], ["【", "】"], ["「", "」"], ["〔", "〕"], ["〈", "〉"], ["《", "》"]]);
+const punctuationPairs = new Map([["（", "）"], ["【", "】"], ["〔", "〕"], ["〈", "〉"], ["《", "》"]]);
+const quotationPairs = new Map([['"', '"'], ["“", "”"], ["「", "」"]]);
 const maxDepth = 256;
 const sentencesStart = "本案由以下内容组成：";
 const punctuation = new Set(["。", "："]);
@@ -82,28 +83,29 @@ export function commaList(count) {
 /** 查找句子顶部的标点，跳过文字和成对的内联表达式。 */
 export function scanTop(text, visit) {
   const closers = [];
-  let inText = false;
+  let quotationEnd;
   for (let i = 0; i < text.length; i++) {
     const char = text[i];
-    if (inText) {
-      if (char === "\\") i++;
-      else if (char === '"') inText = false;
+    if (quotationEnd) {
+      if (quotationEnd === '"' && char === "\\") i++;
+      else if (char === quotationEnd) quotationEnd = undefined;
       continue;
     }
-    if (text.startsWith(articleCallbackOpening, i)) {
-      const callback = findArticleCallback(text, i);
-      if (callback) {
-        i = callback.end - 1;
-        continue;
-      }
+    quotationEnd = quotationPairs.get(char);
+    if (quotationEnd) {
+      continue;
+    }
+    const callback = findArticleCallback(text, i);
+    if (callback) {
+      i = callback.end - 1;
+      continue;
     }
     const expression = findArticleExpressionBlock(text, i);
     if (expression) {
       i = expression.end - 1;
       continue;
     }
-    if (char === '"') inText = true;
-    else if (char === "#" && !closers.length) {
+    if (char === "#" && !closers.length) {
       let end = text.indexOf("\n", i + 1);
       if (end === -1) end = text.length;
       visit("#", i, end);
@@ -126,10 +128,10 @@ export function split(fragmentValue, separator) {
   const { text, start } = fragmentValue;
   const pieces = [];
   let from = 0;
-  scanTop(text, (char, index) => {
-    if (char !== separator) return;
+  scanTop(text, (_, index) => {
+    if (index < from || !text.startsWith(separator, index)) return;
     pieces.push(fragment(text.slice(from, index), start + from));
-    from = index + 1;
+    from = index + separator.length;
   });
   pieces.push(fragment(text.slice(from), start + from));
   return pieces;

@@ -59,13 +59,11 @@ let calls = 0,
   verifiedTransfers = 0;
 for await (const input of modules(sources)) {
   const path = relative(sources, input).replace(/\.feilong$/, ".cs");
-  const result = compileModule(await readFile(input, "utf8"), reader);
   const stem = path.slice(0, -3).replaceAll("\\", "/");
   const group = stem.startsWith("Core/") ? "硬件" : stem.startsWith("Desktop/") ? "桌面" : "验收";
-  if (
-    result.domain !== group + "_" + stem.replaceAll("/", "_").replaceAll(".", "_") ||
-    domains.has(result.domain)
-  )
+  const fileDomain = group + "_" + stem.replaceAll("/", "_").replaceAll(".", "_");
+  const result = compileModule(await readFile(input, "utf8"), reader, fileDomain);
+  if (result.domain !== fileDomain || domains.has(result.domain))
     throw Error("物理案卷与部门归属不符 " + result.domain);
   domains.add(result.domain);
   calls += result.calls;

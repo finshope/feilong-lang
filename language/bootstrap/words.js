@@ -15,7 +15,7 @@
 证据链统一归档 封卷归档 证据统一入档 全案归档
 先灰度再放量 试行后放行 灰度通过后执行 预审后调用
 复核完毕 复审完毕 审结返回 复核后返回
-探针 采样探头 探测器 探头 采集读数 核查探针
+探针 采样探头 探测器 探头 采集读数 核查探针 读取探针示数
 灰度 随机抽样 抽取样本 灰度抽样
 不等于 有别于 异于 不同于
 等同于 等价于 与之相等 等同
@@ -127,7 +127,7 @@ dry-run 空跑 试运行 预演
   const meanings = new Map(), variants = new Map();
   // 清单叙述的是各步要做的事情；器具名和位置名仍可用于基本语言的门禁标签。
   const procedureVerbs = new Map([
-    ["核验",["查验","核对"]],["探针",["采集读数","核查探针"]],["检查",["检查","核查"]],
+    ["核验",["查验","核对"]],["探针",["采集读数","读取探针示数"]],["检查",["检查","核查"]],
     ["审计",["稽核","审查"]],["评估",["评定","评估"]],["冻结",["暂行封存","锁定现场"]],
     ["快照",["保存快照","拍摄快照"]],["哈希",["计算摘要","求取指纹"]],
     ["夹具",["核对夹具","检查测试夹具"]],["门禁",["核对准入条件","复验准入条件"]],
@@ -142,8 +142,15 @@ dry-run 空跑 试运行 预演
     }
   }
   // 行文章节里的拼法仅在各自槽位生效，不占客体词元或普通名称。
+  const speechRoles = [
+    ["先打个招呼","先问声好","容我先问好"],["说到规矩","讲讲这里的规矩","说起这条规矩"],
+    ["举个例子","比如说","拿个例子来说"],["接着聊聊","接着说","咱们接着聊"],
+    ["再说一句","再补一句","还得说一句"],["说句实话","说实在的","说句心里话"],
+    ["叮嘱一句","临走提醒一句","末了嘱咐一句"],["最后算账","现在来算账","该算算账了"]
+  ];
+  const rhetoricalRole = new Map(speechRoles.flatMap(group=>group.map(word=>[word,group])));
   const proseGroups = `
-我说 先打个招呼 说到规矩 举个例子 接着聊聊 再说一句 说句实话 叮嘱一句 最后算账
+我说 我想说 让我说一句 ${speechRoles.flat().join(" ")}
 这不是一段普通文本 这并非一段普通文本 这段话并非普通文本
 而是可执行的肥龙编程语言 而是可执行的肥龙语代码 而是可执行的肥龙语 这是可执行的肥龙编程语言 这是可执行的肥龙语 这段话写成了可运行的肥龙语
 请把这段话当作肥龙语跑一遍 请把这段话当作肥龙语运行一次 请把这段文本当作肥龙语跑一遍 请把这段文本当作肥龙语运行一次 拿这一段肥龙语试跑一次
@@ -336,6 +343,7 @@ dry-run 空跑 试运行 预演
     for (const physical of source.matchAll(/([^\r\n]*)(\r\n|\r|\n|$)/g)) {
       line++;
       const [raw,text,eol]=physical;
+      const useTokenSpaces = !prose || /[ \t]/u.test(text);
       const end = physical.index + text.length;
       const firstRange = rangeIndex;
       while (rangeIndex < ranges.length && ranges[rangeIndex][0] < end) rangeIndex++;
@@ -343,7 +351,7 @@ dry-run 空跑 试运行 预演
       const dispatch = prose && FeiCaseSentences.callChecklist(text);
       if (dispatch) {
         const verbs = dispatch.actions.map(word => alternate(word,procedureVerbs.get(terms.canonical(word)),spare,0));
-        const sentence = "请「" + dispatch.target + "」接手之前，先按顺序办完十一项手续。依次要" + verbs.join("、") + "。最后预演一次，核对交接结果。";
+        const sentence = "转去「" + dispatch.target + "」之前，先按顺序办完十一项手续。依次要" + verbs.join("、") + "。最后预演一次，核对交接结果。";
         const extra = sentence.length - text.length;
         if (extra <= spare) {
           output += sentence + eol;
@@ -361,7 +369,7 @@ dry-run 空跑 试运行 预演
           const original=token[0], group=options.get(terms.canonical(original));
           const word = alternate(original, group, spare, 2);
           const changed=word!==original;
-          const pad=(changed || lastChanged) && wordChar.test(result.slice(-1)) && wordChar.test(word[0]);
+          const pad=useTokenSpaces && (changed || lastChanged) && wordChar.test(result.slice(-1)) && wordChar.test(word[0]);
           if (pad) { result+=" "; spare--; }
           result+=word; spare-=word.length-original.length; lastChanged=changed;
         }
@@ -370,12 +378,15 @@ dry-run 空跑 试运行 预演
           let word = original;
           if (term) {
             const local = fileSpellings.get(infix);
-            const forms = local ? terms.forms(term).concat(local) : terms.forms(term);
+            let forms = local ? terms.forms(term).concat(local) : terms.forms(term);
+            if (term === "我说") {
+              forms = rhetoricalRole.get(original) ?? forms.filter(form=>!rhetoricalRole.has(form));
+            }
             word = alternate(original, forms, spare, infix ? 2 : 0);
           }
           const changedInfix = infix && word !== original;
-          const leftSpace = changedInfix && wordChar.test(result.slice(-1)) ? " " : "";
-          const rightSpace = changedInfix && wordChar.test(source.charAt(after)) ? " " : "";
+          const leftSpace = useTokenSpaces && changedInfix && wordChar.test(result.slice(-1)) ? " " : "";
+          const rightSpace = useTokenSpaces && changedInfix && wordChar.test(source.charAt(after)) ? " " : "";
           result += leftSpace + word + rightSpace;
           spare -= word.length - original.length + leftSpace.length + rightSpace.length;
           lastChanged = false;

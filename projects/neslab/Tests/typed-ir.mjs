@@ -98,6 +98,12 @@ ${members}`, front);
   assert.match(compile(method + "\n" + method.replace("读数可以", "复读可以")).code, /复读/u);
 });
 
+test("并列区间条件分别取上下限，界值本身可以是一个算式", () => {
+  const pair = parseExpression("下限含1加上2同时符合上限不含12",{narrative:true});
+  assert.deepEqual(pair,["与模式",["关系模式",["相加",["数","1"],["数","2"]]],["关系模式_3",["数","12"]]]);
+  assert.deepEqual(parseExpression(formatExpression(pair)),pair);
+});
+
 test("手柄的中文写入保留位置与值，同名字符串及普通中文标识独立", () => {
   const grant = "【本处有效，限当前范围】";
   const destination = "《一号手柄移位寄存器》";

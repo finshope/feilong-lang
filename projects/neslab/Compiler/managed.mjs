@@ -51,8 +51,8 @@ export function profileSchema() {
 }
 
 /** 头部声明托管配置和物理域，后续按原稿语法进入同一个受检读取器。 */
-function readModule(source, reader) {
-  const chapter = narrativeHeading(source);
+function readModule(source, reader, fileDomain) {
+  const chapter = narrativeHeading(source, fileDomain);
   if (chapter) return { domain: chapter[2], ...reader.read(source) };
   const header = /^(?:[ \t]*#[^\n]*\r?\n)*门禁域[ \t]+([^\s()]+)[ \t]*\r?\n托管案卷 1[ \t]*\r?\n/u.exec(
     source,
@@ -84,8 +84,8 @@ function text(value) {
 }
 
 /** 正常构建只读肥龙语；通用句型表仅有关键词、标点与参数空位，不含程序数据或方法正文。 */
-export function compileModule(source, reader) {
-  const { domain, tree, audit } = readModule(source, reader);
+export function compileModule(source, reader, fileDomain) {
+  const { domain, tree, audit } = readModule(source, reader, fileDomain);
   if (!identifier.test(domain)) throw Error("部门名称非法");
   const root = tree[0];
   if (!/^模块(?:_\d+)?$/.test(root) && memberLayouts.get(root)?.family !== "模块")

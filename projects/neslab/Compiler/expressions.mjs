@@ -4,9 +4,14 @@ import layouts from "./clr-layouts.json" with { type: "json" };
 import { armor, fence } from "./forms.mjs";
 import { formatNesIdentifier, parseNesIdentifier } from "./identifier-vocabulary.mjs";
 import { lookupNesLiteral, resolveNesLiteral } from "./literal-vocabulary.mjs";
-import { articleCallbackOpening as callbackStart, articleCallbackClosing, findArticleCallback } from "./article-callback.mjs";
+import { articleCallbackOpening as callbackStart, articleCallbackClosing, articleCallbackOpeningAt, findArticleCallback } from "./article-callback.mjs";
 import { calculationOpening, calculationClosing, alternativesOpening, alternativesClosing, textOpening, textClosing, findArticleExpressionBlock } from "./article-expressions.mjs";
-import { listOpening, listClosing, conjunctionOpening, conjunctionClosing } from "./article-expressions.mjs";
+import { listOpening, namedListOpening, listClosing, conjunctionOpening, conjunctionClosing, deviceSamplingPrologues } from "./article-expressions.mjs";
+import { shortCircuitOpening, decisionOpening, decisionClosing, patternOpening, selectorOpening } from "./article-expressions.mjs";
+import { initialDecisionOpening, branchValueOpening, valueCasesOpening } from "./article-expressions.mjs";
+import { bindingValueOpening, conditionsOpening } from "./article-expressions.mjs";
+import { articleExpressionOpeningAt } from "./article-expressions.mjs";
+import { reportOpening, outputReportOpening, returnDecisionOpening } from "./article-expressions.mjs";
 
 export const localBoundary = "本处有效，限当前范围";
 const localFence = `【${localBoundary}】`;
@@ -50,7 +55,7 @@ const binary = new Map([
   ["等于", ["等同于", 8]], ["不等于", ["不等于", 8]],
   ["小于", ["小于", 9]], ["大于", ["大于", 9]], ["至多", ["至多", 9]], ["至少", ["至少", 9]],
   ["类型是", ["型别为", 9]], ["符合", ["匹配模式", 9]], ["是下列任一情形", ["或模式", 3]],
-  ["同时符合", ["与模式", 4]], ["向左移", ["左移", 10]], ["向右移", ["右移", 10]],
+  ["同时符合", ["与模式", 4]], ["且", ["与模式", 4]], ["或", ["或模式", 3]], ["向左移", ["左移", 10]], ["向右移", ["右移", 10]],
   ["+", ["相加", 11]], ["-", ["相减", 11]], ["×", ["相乘", 12]], ["÷", ["相除", 12]], ["余", ["取余", 12]],
   ["的", ["成员", ACCESS]], [".", ["限定名", ACCESS]], ["限定到", ["别名限定", ACCESS]],
   ["有值时取", ["有值时访问", ACCESS]], ["到", ["区段_3", 10]],
@@ -73,7 +78,8 @@ const narrativeBoundary = ["此处有效", "限于当前范围"];
 const approvedActions = new Map([
   ["审过再请", "call"], ["审后请", "call"], ["审过再造", "typed"], ["审后新置", "typed"],
   ["审过再照约造", "inferred"], ["审后新置一份", "inferred"],
-  ["审过再交由本类构造", "delegate"], ["审过再拟一份", "record"],
+  ["审过再交由本类构造", "delegate"], ["审核通过后交由本类构造", "delegate"], ["审过再拟一份", "record"],
+  ["审核通过后", "describedDelegate"],
 ]);
 const joinedBitOps = new Map([["逐位合并", "位或"], ["逐位找出不同", "位异或"], ["按位异或", "位异或"]]);
 const joinedBitNames = new Map([...joinedBitOps].map(([word, id]) => [id, word]));
@@ -82,12 +88,21 @@ const narrativeWrites = new Map([
   ["置为", "不是"], ["重装为", "不是"], ["重装成", "不是"], ["写成", "不是"],
   ["加上", "累加"], ["减去", "递减写回"],
   ["并入这些位", "位或写回"], ["只留下这些位", "位与写回"], ["翻转这些位", "异或写回"],
+  ["取逻辑与", "位与写回"],
   ["向左挪", "左移写回"], ["向右挪", "右移写回"],
 ]);
 const narrativeWriteNames = new Map([...narrativeWrites].map(([word, id]) => [id, word]));
 narrativeWriteNames.set("不是", "调到");
+narrativeWriteNames.set("位与写回", "只留下这些位");
 const directedWrites = new Map([
   ["记作", "不是"], ["并入", "位或写回"], ["作为掩码筛选", "位与写回"], ["作为掩码翻转", "异或写回"],
+  ["与原值取逻辑与后写回", "位与写回"],
+]);
+const pointerEventTriggers = new Map([["点击", "$Click"], ["双击", "$DoubleClick"]]);
+const controlEventTriggers = new Map([["即将展开时", "$DropDownOpening"], ["的勾选状态改变时", "$CheckedChanged"]]);
+const dragEventTriggers = new Map([
+  ["有内容拖入窗口时", "$DragEnter"], ["内容放到窗口时", "$DragDrop"],
+  ["文件拖入窗口时", "$DragEnter"], ["文件放下时", "$DragDrop"],
 ]);
 const narrativeMutations = new Map([
   ["加一", "取后递增"], ["减一", "取后递减"],
@@ -193,10 +208,11 @@ phrase("实参_3", "输出到 @1", CHOICE);
 phrase("实参_4", "按引用传入 @1", CHOICE);
 phrase("就地登记", "就地声明 @16 命名为 @16", UNARY);
 phrase("捕获变量", "存为 @17", UNARY);
-phrase("关系模式", "下限含 @1", CHOICE);
-phrase("关系模式_2", "上限含 @1", CHOICE);
-phrase("关系模式_3", "上限不含 @1", CHOICE);
-phrase("关系模式_4", "下限不含 @1", CHOICE);
+// 上下限先各自取得界值，再由“同时符合”或“或”把两个条件连起来。
+phrase("关系模式", "下限含 @5", 5);
+phrase("关系模式_2", "上限含 @5", 5);
+phrase("关系模式_3", "上限不含 @5", 5);
+phrase("关系模式_4", "下限不含 @5", 5);
 phrase("常量模式", "恰为 @9", 9);
 phrase("括定模式", "把情形括作 （ @1 ）");
 phrase("反向模式", "排除 @13", UNARY);
@@ -236,7 +252,6 @@ for (const [id, syntax] of narrativePhrases) {
   narrativePhrases.set(id, parts);
   narrativePrefixes.set(parts[0], { id, rest: parts.slice(1) });
 }
-narrativePrefixes.set("如果", { id: "按条件取值", rest: [CHOICE, "就用", CHOICE, "否则用", CHOICE] });
 
 const listStyles = new Map([
   ["传入", { id: "实参组", wrap: "实参" }],
@@ -279,7 +294,7 @@ for (const base of [...listNames.keys(), "选择值", "数组类型"]) {
   families.set(base, variantsOf(base));
 }
 const separators = new Set(["（", "）", "〈", "〉", "、", "+", "-", "×", "÷", ".", "【", "】", "「", "」", '"']);
-const tokenPattern = /\s+|"(?:\\.|[^"\\\n\r])*"|【[^】\r\n]*】|《[^》\r\n]*》|[()（）〈〉、,，。+\-×÷.]|@?[\p{L}_][\p{L}\p{N}\p{M}_]*/uy;
+const tokenPattern = /\s+|"(?:\\.|[^"\\\n\r])*"|“[^”\r\n]*”|【[^】\r\n]*】|《[^》\r\n]*》|[()（）〈〉、,，。+\-×÷.]|@?[\p{L}_][\p{L}\p{N}\p{M}_]*/uy;
 const alternatePunctuation = new Map([["(", "（"], [")", "）"], [",", "、"], ["，", "、"]]);
 const reserved = new Set([
   ...primitiveNames.keys(), ...constants.keys(), ...binary.keys(), ...writes.keys(), ...mutations.keys(),
@@ -298,16 +313,33 @@ const narrativeReserved = new Set([
   "旧值再", "接下来就这样做", "然后给出", "接着办", "如果", "就用", "若", "即用", "当", "时用", "否则用", "接着审办", "留出", "个",
   "换成", "第", "中", "号格", "往", "填", "给", "都填上", "一份", "初配",
   "为真", "为假", "为高电平", "为低电平", "按掩码", "保留下来的位", "左移", "右移", "位",
-  "时", "否则取", "有值便读", "有值便审办", "下列其一", "所指的那一格", "的这段", "格", "按下列各项组成", "数组各项依次为",
+  "时", "否则取", "有值便读", "有值便审办", "下列其一", "以下各项中的任意一个", "所指的那一格", "的这段", "格", "按下列各项组成", "数组各项依次为", "所列编号",
   "布尔值", "单精度数", "双精度数", "并入", "作为掩码筛选", "作为掩码翻转",
-  "给参数", "结果另存为", "按类型", "收到", "后给出", "后这样做",
-  "依次按", "保留对应位", "按", "和", "核对", "不在以下名单", "先查", "成立才查", "调用时给出", "调用时这样做",
-  "在", "至", "依次取首个非空值",
+  "给参数", "结果另存为", "类型由调用结果确定", "将查到的结果另存为", "变量类型由调用结果确定", "按类型", "收到", "后给出", "后这样做",
+  "依次按", "保留对应位", "按", "和", "核对", "是下列值之一", "不在以下名单", "为", "或", "既不为", "也不为", "先查", "成立才查", "调用时给出", "调用时这样做",
+  "在", "至", "键码位于", "之间的按键", "包含两端", "依次取首个非空值",
   "请办理", "办理", "写下", "以及", "交给", "交由", "处理", "请", "先说明", "说明", "再说明", "单独算成", "按说明取", "最终取", "据此",
-  "没有另列各项", "用到元素类型", "用材料", "做成", "创建", "按所需类型创建", "没有另传材料", "然后初配",
+  "没有另列各项", "一份空表", "用到元素类型", "用材料", "做成", "创建", "按所需类型创建", "创建时传入", "没有另传材料", "然后初配",
   "取原文", "文字是", "另列各项", "收到这些参数", "按完整情形", "计算允许回绕", "计算须检查溢出", "求类型所占字节数",
   "填入文字时用", "填写", "附上", "附上原文", "并采用", "格式照原文", "格式照字面", "对齐宽度为",
-  "在这里指", "单独算为", "判断时采用", "最后", "结果取",
+  "在这里指", "指的是", "单独算为", "判断时采用", "最后", "结果取",
+  "执行操作", "所用参数为", "执行", "调用本类的另一个构造方法", "传入", "空回调",
+  "要确定", "先按", "若为", "中的任意一项",
+  "进行一次", "经", "筛选后保留的位全为零",
+  "先用", "筛选", "保留的位全为零",
+  "求得", "依据", "同时记录", "类型为", "以参数", "查询", "所得结果为真",
+  "若已注册", "就调用它并传入", "只有", "才判断", "两项判断都成立时",
+  "字段依声明顺序排列并按", "字节对齐", "带时区偏移的当前本地时间",
+  "触发并收到", "发来的",
+  "每当", "收到事件便", "触发", "是否以", "开头", "比较方式为", "若已注册便传入",
+  "复制到", "向控制台输出", "报告异常", "返回",
+  "切换为相反状态", "已提供", "还有内容", "字段",
+  ...deviceSamplingPrologues, "都不存在时取", "存在时请它", "从偏移", "处写入", "一个空格", "由", "否则为低电平", "把所得值作为",
+  "若值在", "报告参数越界", "参数为", "提示文字为",
+  "与原值取逻辑与后写回", "沿用原文", "转换为文字", "收到的通知记作", "将收到的通知记作",
+  "就将", "否则设为",
+  "是否包含", "从", "中取出格式为", "的内容",
+  ...pointerEventTriggers.keys(), ...controlEventTriggers.keys(), ...dragEventTriggers.keys(),
 ]);
 // 这些标签也可能引出旧组句或作为句中的标记，由所在位置决定其用途。
 for (const parts of narrativePhrases.values()) {
@@ -329,15 +361,18 @@ function syntaxError(message, line, column) {
 /** 扫描引号内的过程正文，跳过字符串中的引号和嵌套的过程正文。 */
 function findBodyEnd(source, start) {
   let depth = 1;
-  let quote = false;
+  let quoteEnd = "";
   for (let index = start + 1; index < source.length; index++) {
     const ch = source[index];
-    if (quote && ch === "\\") {
-      index++;
+    if (quoteEnd) {
+      if (quoteEnd === '"' && ch === "\\") index++;
+      else if (ch === quoteEnd) quoteEnd = "";
       continue;
     }
-    if (ch === '"') quote = !quote;
-    if (quote) continue;
+    if (ch === '"' || ch === "“") {
+      quoteEnd = ch === '"' ? ch : "”";
+      continue;
+    }
     if (ch === "「") depth++;
     if (ch === "」" && --depth === 0) return index;
   }
@@ -385,7 +420,7 @@ function tokenize(source, line, column, narrative) {
     const expression = findArticleExpressionBlock(source, offset);
     if (expression) {
       word = source.slice(offset, expression.end);
-    } else if (source.startsWith(callbackStart, offset)) {
+    } else if (articleCallbackOpeningAt(source, offset)) {
       const span = findArticleCallback(source, offset);
       if (!span) throw syntaxError("回调缺少顶格的结束语", line, column);
       word = source.slice(offset, span.end);
@@ -397,6 +432,21 @@ function tokenize(source, line, column, narrative) {
       const number = (char === "." || /[0-9]/u.test(char)) && numberToken.exec(source.slice(offset));
       tokenPattern.lastIndex = offset;
       word = number ? number[0] : tokenPattern.exec(source)?.[0];
+      if (narrative && word && identifiers.test(word)) {
+        // 连写段落的开头独立成词，下一轮词法读取会保留它的正文。
+        const following = source[offset + word.length];
+        if (following === "。" || following === "，") {
+          for (let index = 1; index < word.length; index++) {
+            if (articleCallbackOpeningAt(source, offset + index) || articleExpressionOpeningAt(source, offset + index)) {
+              word = word.slice(0, index);
+              break;
+            }
+          }
+        }
+        if (source[offset + word.length] === "." && /[0-9]/u.test(source[offset + word.length + 1] ?? "")) {
+          word = word.replace(/[0-9]+$/u, "");
+        }
+      }
     }
     if (word === undefined) throw syntaxError("表达式中无法识别 " + char, line, column);
     if (word.trim() !== "") {
@@ -537,7 +587,7 @@ function proseNumeral(number) {
 function proseLiteral(value) {
   const label = lookupNesLiteral(value);
   if (label !== undefined) return `取原文「${label}」`;
-  if (!/[「」\r\nA-Za-z]/u.test(value)) return `文字是「${value}」`;
+  if (!/[“”\r\n]/u.test(value)) return `“${value}”`;
   throw Error("这段文字还缺原文词条：" + JSON.stringify(value));
 }
 
@@ -656,8 +706,12 @@ function render(node, minimum, options) {
     return wrap("依次取首个非空值" + describeItems(choices), CHOICE);
   }
   if (narrative && id === "同时成立" && changesCounter(args[1])) {
+    if (article) {
+      const checks = args.map(item=>formatArticleParagraph(item, options));
+      return `${shortCircuitOpening}\n${checks.join("。\n")}。\n${conjunctionClosing}`;
+    }
     const source = `先查 ${predicateForm(args[0],val(0))}，成立才查 ${predicateForm(args[1],val(1))}`;
-    return article ? wrap(source.replace("，成立才查", " 成立才查"), CHOICE) : "〈" + source + "〉";
+    return "〈" + source + "〉";
   }
   if (article && id === "同时成立") {
     const predicates = [];
@@ -726,8 +780,9 @@ function render(node, minimum, options) {
       if (id === "不是" && args[2][0] === "数" && args[2][1] === "0") return wrap(joinNarrativeWords("把", target, "清零"), CHOICE);
       if (id === "不是" && args[2][0] === "不成立") return wrap(joinNarrativeWords("把", target, "清掉"), CHOICE);
       if (id === "不是" && args[2][0] === "成立") return wrap(joinNarrativeWords("把", target, "置为真"), CHOICE);
-      const value = val(2);
-      if (article && id === "不是" && args[2][0] === "先灰度再放量" && (article.entries.length || value.length >= 55)) {
+      const value = article && id === "不是" && args[2][0] === "先灰度再放量"
+        ? render(args[2], CHOICE, {...options, activeCall:args[2]}) : val(2);
+      if (article && id === "不是" && args[2][0] === "先灰度再放量") {
         const result = article.name(args[2], value);
         return wrap(`把 ${target} 设为 ${result}`, CHOICE);
       }
@@ -766,7 +821,7 @@ function render(node, minimum, options) {
     let formatting = "";
     if (format?.[0] === "格式串" && format[1][0] === "原文段") {
       const literal = proseLiteral(format[1][1]);
-      formatting = "，" + literal.replace(/^取原文/u, "格式照原文").replace(/^文字是/u, "格式照字面");
+      formatting = "，" + (literal.startsWith("取原文") ? literal.replace(/^取原文/u, "格式照原文") : "格式照字面" + literal);
     } else if (format?.[0] === "对齐宽度") {
       formatting = "，对齐宽度为" + render(format[1], CHOICE, options);
     } else if (format) {
@@ -786,6 +841,11 @@ function render(node, minimum, options) {
   }
   if (base === "匹配分支") {
     const answer = article ? "，给出 " : " 给出 ";
+    if (article && args[0][0] === "或模式") {
+      const alternatives = alternativeValues(args[0]);
+      const guard = args.length === 3 ? " " + val(1) : "";
+      if (alternatives) return "若为 " + alternatives.map(item=>render(item, CHOICE, options)).join("、") + " 中的任意一项" + guard + answer + val(args.length - 1);
+    }
     if (args.length === 3) return `遇到 ${val(0)} ${val(1)}${answer}${val(2)}`;
     return `遇到 ${val(0)}${answer}${val(1)}`;
   }
@@ -806,7 +866,8 @@ function render(node, minimum, options) {
   if (id === "原文段") {
     if (!article) return "原样 " + JSON.stringify(args[0]);
     const literal = proseLiteral(args[0]);
-    return options.textPiece ? literal.replace(/^取原文/u, "附上原文").replace(/^文字是/u, "附上") : "原样 " + literal;
+    if (!options.textPiece) return "原样 " + literal;
+    return literal.startsWith("取原文") ? literal.replace(/^取原文/u, "附上原文") : "附上" + literal;
   }
   if (id === "元组字段") return wrap(`一项为 ${val(0, ACCESS)} 名叫 ${val(1, ACCESS + 1)}`, UNARY);
   if (id === "实参_2" && narrative && args[0][0] === "命名实参") {
@@ -841,10 +902,16 @@ function render(node, minimum, options) {
     return "数组各项依次为" + list(args[0]);
   }
   if (id === "按条件取值" && narrative) {
+    if (article) {
+      const [test, passing, alternative] = args.map(item=>formatArticleParagraph(item, options));
+      const branchValue = value => value.startsWith(calculationOpening)
+        ? branchValueOpening + value.slice(calculationOpening.length) : "取 " + value;
+      return `${decisionOpening}\n若 ${test}，${branchValue(passing)}。\n否则，${branchValue(alternative)}。\n${decisionClosing}`;
+    }
     const predicate = predicateForm(args[0], val(0));
     const condition = predicate.startsWith("当前") ? `若 ${predicate}` : `当 ${predicate} 时`;
     const source = `${condition}，取 ${val(1)}，否则取 ${val(2)}`;
-    return article ? wrap(`当 ${predicate} 时用 ${val(1)} 否则用 ${val(2)}`, CHOICE) : "〈" + source + "〉";
+    return "〈" + source + "〉";
   }
   if (id === "并非" && narrative && (typeof args[0] === "string" || ["成员", "取格"].includes(args[0][0]))) {
     const subject = val(0, ACCESS);
@@ -910,10 +977,12 @@ function render(node, minimum, options) {
           const action = render(target[2],ACCESS+1,options);
           if (values.length === 1 && target[2] === "$Write" && args[2][1][0] === "实参") return wrap(`请 ${owner} 写下 ${values[0]}`, CHOICE);
           if (values.length === 0) return `请 ${owner} 办理 ${action}`;
+          if (options.activeCall === node) return `请 ${owner} 执行 ${action}，所用参数为 ${values.join(" 以及 ")}`;
           return `将 ${values.join(" 以及 ")} 交给 ${owner} 办理 ${action}`;
         }
         const action = val(1,ACCESS+1);
         if (values.length === 0) return "请办理 " + action;
+        if (options.activeCall === node) return `执行操作 ${action}，所用参数为 ${values.join(" 以及 ")}`;
         return `将 ${values.join(" 以及 ")} 交由 ${action} 处理`;
       }
       if (narrative) {
@@ -997,19 +1066,31 @@ function formatArticleParagraph(term, options) {
     const verb = grouped === "pattern" ? "判断时采用" : grouped ? "单独算为" : "在这里指";
     return compact(label + " " + verb + " " + source) + "。";
   });
-  const lead = /^(?:把|将|往|给|让|请)/u.test(source) ? "最后，" : "结果取";
+  const lead = /^(?:遇到|若为)/u.test(source) ? "" : /^(?:把|将|往|给|让|请)/u.test(source) ? "最后，" : "结果取";
   return `${calculationOpening}\n${descriptions.join("\n")}\n${lead}${compact(source)}。\n${calculationClosing}`;
 }
 
 /** 生成保留原求值顺序的中文表达式。 */
 export function formatExpression(term, options = {}) {
-  const spellings = options.article && options.original ? new Map(tokenize(options.original, 1, 1, true)
-    .map(({ word }) => [parseNesIdentifier(word, { narrative: true }), word])
-    .filter(([identifier, word]) => identifier && identifier !== word && !/[A-Za-z]/u.test(word))) : undefined;
+  const spellings = options.article && options.original ? articleSpellings(options.original) : undefined;
   const scope = { ...options, spellings, statement: options.statement ? term : null };
   if (options.article) return formatArticleParagraph(term, scope);
   const source = render(term, CHOICE, scope);
   return options.narrative && options.compact ? compactNarrative(source) : source;
+}
+
+/** 收集原文中的称呼，计算和分支各自保留作者已经选定的拼写。 */
+function articleSpellings(source, spellings = new Map()) {
+  for (const { word } of tokenize(source, 1, 1, true)) {
+    const block = findArticleExpressionBlock(word, 0);
+    if (block) {
+      articleSpellings(word.slice(block.bodyStart, block.bodyEnd), spellings);
+      continue;
+    }
+    const identifier = parseNesIdentifier(word, { narrative: true });
+    if (identifier && identifier !== word && !/[A-Za-z]/u.test(word)) spellings.set(identifier, word);
+  }
+  return spellings;
 }
 
 /** 逐词读取一段表达式，登记结点位置并共享当前嵌套深度。 */
@@ -1078,8 +1159,10 @@ class ExpressionReader {
   /** 解码双引号文字。 */
   quoted() {
     const token = this.take();
-    if (this.narrative && ["取原文", "文字是", "附上", "附上原文", "格式照原文", "格式照字面"].includes(token.word)) {
+    if (this.narrative && token.word.startsWith("“")) return token.word.slice(1, -1);
+    if (this.narrative && ["取原文", "沿用原文", "文字是", "附上", "附上原文", "格式照原文", "格式照字面"].includes(token.word)) {
       const text = this.take();
+      if (token.word === "格式照字面" && text.word.startsWith("“")) return text.word.slice(1, -1);
       if (!text.word.startsWith("「")) this.fail("请在引号里写下文字或原文条目", text);
       const value = text.word.slice(1,-1);
       if (["文字是", "附上", "格式照字面"].includes(token.word)) return value;
@@ -1109,7 +1192,7 @@ class ExpressionReader {
 
   /** 依次读取括号中的各项。 */
   readList(allowAnd = false) {
-    if (this.narrative && this.peek().startsWith(listOpening)) {
+    if (this.narrative && (this.peek().startsWith(listOpening) || this.peek().startsWith(namedListOpening))) {
       return this.articleBlockReader(this.take()).readArticleSentences();
     }
     if (!this.accept("（")) {
@@ -1191,6 +1274,12 @@ class ExpressionReader {
 
   /** 把这一次动作连同自己的围栏登记起来，实参按书写顺序求值。 */
   approvedCall(token, proof, target) {
+    if (this.narrative && this.peek() === "、" && this.tokens[this.cursor + 1]?.word === "所用参数为") {
+      this.take();
+      this.take();
+      const parameters = this.argumentList(token, "实参组", this.readArticleCallParameters());
+      return this.node(token, "先灰度再放量", proof, target, parameters);
+    }
     const parameters = this.accept("一次") || this.peek() === "" ? this.node(token, "实参组") : this.argumentList(token);
     return this.node(token, "先灰度再放量", proof, target, parameters);
   }
@@ -1198,9 +1287,16 @@ class ExpressionReader {
   /** 从提请和受理对象两部分读出动作，各次调用单独核对本篇门禁。 */
   readArticleCall(token) {
     const proof = this.approval(token);
-    if (token.word === "请办理") {
+    if (token.word === "请办理" || token.word === "进行一次") {
       const target = this.read(ACCESS + 1);
       return this.node(token, "先灰度再放量", proof, target, this.node(token, "实参组"));
+    }
+    if (token.word === "执行操作") {
+      const target = this.read(ACCESS + 1);
+      this.accept("、");
+      this.expect("所用参数为");
+      const parameters = this.readArticleCallParameters();
+      return this.node(token, "先灰度再放量", proof, target, this.argumentList(token, "实参组", parameters));
     }
     const owner = this.read(ACCESS);
     if (this.accept("写下")) {
@@ -1208,18 +1304,34 @@ class ExpressionReader {
       const parameter = this.node(token, "实参", this.read());
       return this.node(token, "先灰度再放量", proof, target, this.node(token, "实参组", parameter));
     }
-    this.expect("办理");
+    if (this.accept("执行")) {
+      const target = this.node(token, "成员", owner, this.read(ACCESS + 1));
+      this.accept("、");
+      this.expect("所用参数为");
+      const parameters = this.readArticleCallParameters();
+      return this.node(token, "先灰度再放量", proof, target, this.argumentList(token, "实参组", parameters));
+    }
+    if (token.word === "由" || token.word === "根据") this.accept("办理");
+    else this.expect("办理");
     const target = this.node(token, "成员", owner, this.read(ACCESS + 1));
     return this.node(token, "先灰度再放量", proof, target, this.node(token, "实参组"));
+  }
+
+  /** 用各实参原有的优先级区分参数与调用之后的运算。 */
+  readArticleCallParameters() {
+    const values = [this.read(UNARY)];
+    while (this.accept("以及")) values.push(this.read(UNARY));
+    return values;
   }
 
   /** 先读创建材料与类型，再按原构造式登记属性的初值。 */
   readArticleCreation(token) {
     const proof = this.approval(token);
-    const supplied = token.word === "用材料";
+    const inferredWithArguments = token.word === "创建时传入";
+    const supplied = token.word === "用材料" || inferredWithArguments;
     const values = supplied ? this.readArticleItems(true) : [];
-    if (supplied) this.expect("做成");
-    const inferred = token.word === "按所需类型创建" || this.accept("按所需类型创建");
+    if (supplied && !inferredWithArguments) this.expect("做成");
+    const inferred = inferredWithArguments || token.word === "按所需类型创建" || this.accept("按所需类型创建");
     const args = inferred ? [] : [this.read(ACCESS)];
     if (!this.accept("没有另传材料")) args.push(this.argumentList(token, "实参组", values));
     if (this.accept("然后初配")) args.push(this.readStyle(token, listStyles.get("各成员初值为")));
@@ -1264,23 +1376,50 @@ class ExpressionReader {
 
   /** 计算说明定义取值方式。只有结尾实际引用的值进入求值树。 */
   readArticleCalculation() {
-    while (!this.accept("结果取")) {
+    while (!["遇到", "若为", "若值在"].includes(this.peek()) && !this.accept("结果取")) {
       if (this.accept("最后")) {
         this.expect("、");
         break;
       }
-      const name = this.take();
+      const [name, value] = this.readArticleNamedValue();
       if (!name.word.startsWith("「")) this.fail("请给这项计算写一个名称", name);
-      const mode = this.accept("单独算为") ? "括定" : this.accept("判断时采用") ? "括定模式" : null;
-      if (!mode) this.expect("在这里指");
-      const value = this.read();
-      this.formulas.set(name.word, mode ? this.node(name, mode, value) : value);
+      this.formulas.set(name.word, value);
       this.expect("。");
     }
     const result = this.read();
     this.expect("。");
     this.expect("");
     return result;
+  }
+
+  /** 读出动作所得的值和供后文引用的名称。 */
+  readArticleNamedValue() {
+    const first = this.take();
+    if (first.word === "将查到的结果另存为") {
+      const name = this.here();
+      return [name, this.prefix(first)];
+    }
+    if (first.word === "将" || first.word === "根据") {
+      const calculation = first.word === "将";
+      const value = calculation ? this.read() : this.readArticleCall(first);
+      this.expect("、");
+      this.expect(calculation ? "把所得值作为" : "记作");
+      return [this.take(), value];
+    }
+    if (!first.word.startsWith("「")) this.fail("请给这项计算写一个名称", first);
+    const mode = this.accept("单独算为") ? "括定" : this.accept("判断时采用") ? "括定模式" : null;
+    if (mode) return [first, this.node(first, mode, this.read())];
+    if (this.peek() === "由") return [first, this.readArticleCall(this.take())];
+    if (this.accept("在")) {
+      const value = this.read();
+      this.expect("时");
+      this.expect("为高电平");
+      this.expect("、");
+      this.expect("否则为低电平");
+      return [first, value];
+    }
+    if (!this.accept("取") && !this.accept("指的是")) this.expect("在这里指");
+    return [first, this.read()];
   }
 
   /** 每个完整句子给出一项，读回时保留原来的顺序。 */
@@ -1291,6 +1430,59 @@ class ExpressionReader {
       this.expect("。");
     }
     return items;
+  }
+
+  /** 在原值给出的语境中依次匹配各项。 */
+  readArticleCases(token, subject) {
+    const block = this.take();
+    if (![alternativesOpening, valueCasesOpening].some(opening=>block.word.startsWith(opening))) {
+      this.fail("请逐项写出取值情形", block);
+    }
+    const choices = this.articleBlockReader(block).readArticleSentences();
+    return this.variant(token, "选择值", [subject, ...choices]);
+  }
+
+  /** 条件及两个候选值各写成一句，只有选中的候选值参与求值。 */
+  readArticleDecision(token) {
+    this.expect("若");
+    const condition = this.read();
+    this.expect("、");
+    const passing = this.readArticleDecisionValue();
+    this.expect("。");
+    this.expect("否则");
+    this.expect("、");
+    if (this.accept("报告参数越界")) {
+      this.expect("、");
+      this.expect("参数为");
+      const parameter = this.read();
+      const nameArguments = this.argumentList(token, "实参组", [parameter]);
+      const parameterName = this.node(token, "先灰度再放量", this.approval(token), "$nameof", nameArguments);
+      this.expect("、");
+      this.expect("提示文字为");
+      const hint = this.here();
+      const content = hint.word.startsWith("「") ? this.take().word.slice(1, -1) : this.quoted();
+      const message = this.node(hint, "文字", content);
+      const argumentsNode = this.argumentList(token, "实参组", [parameterName, message]);
+      const instance = this.node(token, "构造实例", "$ArgumentOutOfRangeException", argumentsNode);
+      const error = this.node(token, "批准构造", this.approval(token), instance);
+      this.expect("。");
+      this.expect("");
+      return this.node(token, "按条件取值", condition, passing, this.node(token, "事故值", error));
+    }
+    const exceptional = this.accept("报告异常");
+    const value = exceptional ? this.read() : this.readArticleDecisionValue();
+    const alternative = exceptional ? this.node(token, "事故值", value) : value;
+    this.expect("。");
+    this.expect("");
+    return this.node(token, "按条件取值", condition, passing, alternative);
+  }
+
+  /** 原文和转换已说明各自如何取值，可直接写在条件之后。 */
+  readArticleDecisionValue() {
+    const next = this.peek();
+    if (!next.startsWith(branchValueOpening) && next !== "沿用原文" && next !== "将" && !this.accept("返回"))
+      this.expect("取");
+    return this.read();
   }
 
   /** 读取按篇约请人办事或新置部件的表达式。 */
@@ -1309,6 +1501,14 @@ class ExpressionReader {
       return this.approvedCall(token, proof, target);
     }
     if (action === "delegate") return this.node(token, "本类委托构造", this.argumentList(token));
+    if (action === "describedDelegate") {
+      this.expect("、");
+      this.expect("调用本类的另一个构造方法");
+      this.expect("、");
+      this.expect("传入");
+      const argumentsList = this.argumentList(token, "实参组", this.readArticleCallParameters());
+      return this.node(token, "本类委托构造", argumentsList);
+    }
     if (action === "record") return this.readStyle(token, listStyles.get("临时记录"));
     const args = [];
     const withType = action === "typed";
@@ -1359,6 +1559,10 @@ class ExpressionReader {
       return this.node(token, "先灰度再放量", proof, target, this.argumentList(token, "实参组", values));
     }
     const verb = this.take();
+    if (this.narrative && verb.word === "转换为文字") {
+      const target = this.node(verb, "成员", value, "$ToString");
+      return this.node(token, "先灰度再放量", this.approval(token), target, this.node(verb, "实参组"));
+    }
     const operation = this.narrative ? directedWrites.get(verb.word) : verb.word === "写入" ? "不是" : null;
     if (!operation) this.fail("此处需要写入位置或具体位运算", verb);
     const start = this.here();
@@ -1374,10 +1578,29 @@ class ExpressionReader {
   readChange(token) {
     const target = this.read(UNARY);
     const action = this.take();
+    if (action.word === "复制到") {
+      const proof = this.approval(token);
+      const method = this.node(action, "成员", target, "$CopyTo");
+      const argumentsUsed = [this.read()];
+      if (this.peek() === "、" && this.tokens[this.cursor + 1]?.word === "从偏移") {
+        this.take();
+        this.take();
+        argumentsUsed.push(this.read());
+        this.expect("处写入");
+      }
+      return this.node(token, "先灰度再放量", proof, method, this.argumentList(token, "实参组", argumentsUsed));
+    }
+    if (action.word === "切换为相反状态")
+      return this.finishAssignment(token, "不是", target, this.node(action, "并非", target));
     if (action.word === "视为") return this.node(token, "转型", this.read(ACCESS), target);
     if (action.word === "清零") return this.finishAssignment(token, "不是", target, this.node(action, "数", "0"));
     if (action.word === "置为假" || action.word === "清掉") return this.finishAssignment(token, "不是", target, this.node(action, "不成立"));
     if (action.word === "置为真") return this.finishAssignment(token, "不是", target, this.node(action, "成立"));
+    if (action.word === "左移" || action.word === "右移") {
+      const distance = this.read();
+      this.expect("位");
+      return this.finishAssignment(token, action.word + "写回", target, distance);
+    }
     const id = narrativeWrites.get(action.word);
     if (!id) this.fail("此处需要写入动作或视为，遇到 " + action.word, action);
     return this.finishAssignment(token, id, target, this.read());
@@ -1398,7 +1621,7 @@ class ExpressionReader {
   /** 按文字中的停顿区分条件、满足时的值及另一值，保留各自的延后求值。 */
   readChoice(token) {
     const condition = this.read();
-    const follow = token.word === "当" ? "时用" : "即用";
+    const follow = token.word === "当" ? "时用" : token.word === "如果" ? "就用" : "即用";
     if (this.accept(follow)) {
       const whenTrue = this.read();
       this.expect("否则用");
@@ -1406,6 +1629,15 @@ class ExpressionReader {
     }
     if (token.word === "当") this.expect("时");
     this.expect("、");
+    if (token.word === "如果" && this.accept("就将")) {
+      const target = this.read(ACCESS);
+      this.expect("设为");
+      const whenTrue = this.read();
+      this.expect("、");
+      this.expect("否则设为");
+      const value = this.node(token, "按条件取值", condition, whenTrue, this.read());
+      return this.finishAssignment(token, "不是", target, value);
+    }
     this.expect("取");
     const whenTrue = this.read();
     this.expect("、");
@@ -1424,23 +1656,141 @@ class ExpressionReader {
   /** 从首词确定字面量、单目运算或带角色词的表达式。 */
   prefix(token) {
     const { word } = token;
-    if (this.narrative && word.startsWith(calculationOpening)) return this.articleBlockReader(token).readArticleCalculation();
-    if (this.narrative && word.startsWith(textOpening)) {
+    if (this.narrative && [calculationOpening, patternOpening, selectorOpening, branchValueOpening, bindingValueOpening].some(opening=>word.startsWith(opening))) {
+      return this.articleBlockReader(token).readArticleCalculation();
+    }
+    if (this.narrative && [textOpening, reportOpening, outputReportOpening].some(opening => word.startsWith(opening))) {
       return this.node(token, "插值文字", ...this.articleBlockReader(token).readArticleSentences());
     }
-    if (this.narrative && word.startsWith(conjunctionOpening)) {
+    if (this.narrative && [decisionOpening, initialDecisionOpening, returnDecisionOpening].some(opening=>word.startsWith(opening))) {
+      return this.articleBlockReader(token).readArticleDecision(token);
+    }
+    if (this.narrative && word === "向控制台输出") {
+      const proof = this.approval(token);
+      const method = this.node(token, "成员", "$Console", "$WriteLine");
+      return this.node(token, "先灰度再放量", proof, method, this.argumentList(token, "实参组", [this.read()]));
+    }
+    if (this.narrative && word === "在") return this.intervalPattern(token);
+    if (this.narrative && word === "键码位于") return this.keyboardCodePattern(token);
+    if (this.narrative && word === "要确定") {
+      const target = this.read(ACCESS);
+      this.expect("、");
+      this.expect("先按");
+      const subject = this.read();
+      const value = this.readArticleCases(token, subject);
+      return this.finishAssignment(token, "不是", target, value);
+    }
+    if (this.narrative && [conjunctionOpening, shortCircuitOpening, conditionsOpening].some(opening=>word.startsWith(opening))) {
       const [first, second, ...checks] = this.articleBlockReader(token).readArticleSentences();
       if (second === undefined) this.fail("请至少列出两项核对内容", token);
       return checks.reduce((left, right)=>this.node(token, "同时成立", left, right), this.node(token, "同时成立", first, second));
     }
     if (this.narrative && this.formulas.has(word)) return this.formulas.get(word);
-    if (this.narrative && (word === "请" || word === "请办理")) return this.readArticleCall(token);
-    if (this.narrative && ["创建", "按所需类型创建", "用材料"].includes(word)) return this.readArticleCreation(token);
+    if (this.narrative && pointerEventTriggers.has(word)) {
+      const control = this.read(ACCESS);
+      this.expect("时");
+      const event = this.node(token, "成员", control, pointerEventTriggers.get(word));
+      return this.readArticleEvent(token, event);
+    }
+    if (this.narrative && dragEventTriggers.has(word)) return this.readArticleEvent(token, dragEventTriggers.get(word));
+    if (this.narrative && (word === "查询" || word === "从")) {
+      const checking = word === "查询";
+      const source = this.read(checking ? ACCESS : 11);
+      if (!checking && this.accept("到末尾")) return this.node(token, "区段_2", source);
+      this.expect(checking ? "是否包含" : "中取出格式为");
+      const format = this.read(ACCESS);
+      if (!checking) this.expect("的内容");
+      const target = this.node(token, "成员", source, checking ? "$GetDataPresent" : "$GetData");
+      return this.node(token, "先灰度再放量", this.approval(token), target, this.argumentList(token, "实参组", [format]));
+    }
+    if (this.narrative && word.startsWith("「")) {
+      const spelling = word.slice(1, -1);
+      const identifier = parseNesIdentifier(spelling, { narrative: true });
+      if (identifier && identifier !== spelling) return "$" + identifier;
+    }
+    if (this.narrative && ["请", "请办理", "执行操作", "进行一次"].includes(word)) return this.readArticleCall(token);
+    if (this.narrative && word === "收到事件便") return this.articleEventHandler(token, "$_");
+    if (this.narrative && word === "按") {
+      const distance = this.read(11);
+      const direction = this.take();
+      if (direction.word !== "左移" && direction.word !== "右移") this.fail("应说明左移还是右移", direction);
+      return this.node(direction, direction.word, this.read(11), distance);
+    }
+    if (this.narrative && word === "至少") return this.node(token, "关系模式", this.read(10));
+    if (this.narrative && word === "至多") return this.node(token, "关系模式_2", this.read(10));
+    if (this.narrative && word === "小于") return this.node(token, "关系模式_3", this.read(10));
+    if (this.narrative && word === "大于") return this.node(token, "关系模式_4", this.read(10));
+    if (this.narrative && word === "每当") {
+      const event = this.read(ACCESS);
+      let received = "$_";
+      if (this.accept("触发并收到")) received = this.read(ACCESS + 1);
+      else this.expect("触发");
+      this.expect("、");
+      return this.finishAssignment(token, "累加", event, this.articleEventHandler(token, received));
+    }
+    if (this.narrative && word === "求得") {
+      const target = this.read(ACCESS + 1);
+      this.expect("、");
+      this.expect("依据");
+      const inputs = this.readArticleCallParameters();
+      this.expect("、");
+      this.expect("同时记录");
+      const output = this.node(token, "捕获变量", this.read(ACCESS + 1));
+      this.expect("、");
+      this.expect("类型为");
+      const typedOutput = this.node(token, "就地登记", this.read(ACCESS), output);
+      inputs.push(this.node(token, "实参_3", typedOutput));
+      return this.node(token, "先灰度再放量", this.approval(token), target, this.argumentList(token, "实参组", inputs));
+    }
+    if (this.narrative && word === "先用") {
+      const mask = this.read();
+      this.expect("筛选");
+      const value = this.read();
+      this.accept("、");
+      this.expect("保留的位全为零");
+      const selected = this.node(token, "括定", this.node(token, "位与", value, mask));
+      return this.node(token, "等同于", selected, this.node(token, "数", "0"));
+    }
+    if (this.narrative && word === "以参数") {
+      const argumentsList = this.argumentList(token, "实参组", this.readArticleCallParameters());
+      this.expect("查询");
+      const target = this.read(ACCESS);
+      this.expect("、");
+      this.expect("所得结果为真");
+      return this.node(token, "先灰度再放量", this.approval(token), target, argumentsList);
+    }
+    if (this.narrative && word === "若已注册") {
+      const listener = this.read(ACCESS);
+      this.expect("、");
+      this.expect("就调用它并传入");
+      return this.conditionalDelegateCall(token, listener);
+    }
+    if (this.narrative && word === "只有") {
+      const prerequisite = this.read();
+      this.expect("、");
+      this.expect("才判断");
+      const conclusion = this.read();
+      this.expect("、");
+      this.expect("两项判断都成立时");
+      return this.node(token, "同时成立", prerequisite, conclusion);
+    }
+    if (this.narrative && word === "字段依声明顺序排列并按") {
+      const size = this.read();
+      this.expect("字节对齐");
+      const sequence = this.node(token, "平台注解参数", this.node(token, "成员", "$LayoutKind", "$Sequential"));
+      const alignment = this.node(token, "平台注解参数_2", this.node(token, "绑定名", "$Pack"), size);
+      const argumentsList = this.node(token, "注解参数表_2", sequence, alignment);
+      return this.node(token, "注解组", this.node(token, "平台注解_2", "$StructLayout", argumentsList));
+    }
+    if (this.narrative && word === "带时区偏移的当前本地时间") {
+      return this.node(token, "成员", "$DateTimeOffset", "$Now");
+    }
+    if (this.narrative && ["创建", "按所需类型创建", "创建时传入", "用材料"].includes(word)) return this.readArticleCreation(token);
     if (this.narrative && (word === "先说明" || word === "说明")) return this.readArticleFormula(token);
     if (this.narrative && word === "求类型所占字节数") return this.node(token,"型别宽度",this.read(ACCESS));
     if (this.narrative && word === "计算允许回绕") return this.node(token,"环绕运算",this.read(UNARY));
     if (this.narrative && word === "计算须检查溢出") return this.node(token,"检查溢出",this.read(UNARY));
-    if (this.narrative && (word === "取原文" || word === "文字是")) {
+    if (this.narrative && (word === "取原文" || word === "沿用原文" || word === "文字是")) {
       this.cursor--;
       return this.node(token, "文字", this.quoted());
     }
@@ -1468,13 +1818,18 @@ class ExpressionReader {
     if (/^(?:调用|构造|按声明构造|交由本类构造|临时记录)$/u.test(word))
       this.fail("GateCheckFailedError：操作缺少十一门与预演凭证", token);
     if (word === "将") return this.readWriteInto(token);
-    if (this.narrative && (word === "当" || word === "若")) return this.readChoice(token);
+    if (this.narrative && ["当", "若", "如果"].includes(word)) return this.readChoice(token);
     if (this.narrative && word === "下列其一") return this.readPatternList(token);
-    if (this.narrative && word === "依次取首个非空值") {
+    if (this.narrative && word === "以下各项中的任意一个") {
+      this.expect("、");
+      return this.readPatternList(token);
+    }
+    if (this.narrative && (word === "依次取首个非空值" || deviceSamplingPrologues.includes(word))) {
       const choices = this.readList();
       if (choices.length < 2) this.fail("应写明先取哪一项及后备值", token);
       return choices.reduceRight((left, right) => this.node(token, "缺省取值", right, left));
     }
+    if (this.narrative && word === "都不存在时取") return this.read();
     if (this.narrative && word === "先查") {
       const first = this.read();
       this.accept("、");
@@ -1492,15 +1847,22 @@ class ExpressionReader {
       const bit = this.node(test, "位与", common, this.node(test, "数", mask));
       return this.node(test, "不等于", this.node(test, "括定", bit), this.node(test, "数", "0"));
     }
-    if (this.narrative && word === "给参数") {
+    if (this.narrative && (word === "给参数" || word === "字段")) {
       const name = this.node(token, "命名实参", this.read(ACCESS + 1));
-      this.expect("传");
+      this.expect(word === "字段" ? "取" : "传");
       return this.node(token, "实参_2", name, this.read());
     }
-    if (this.narrative && word === "结果另存为") {
+    if (this.narrative && (word === "结果另存为" || word === "将查到的结果另存为")) {
       const name = this.node(token, "捕获变量", this.read(ACCESS + 1));
-      this.expect("按类型");
-      const declaration = this.node(token, "就地登记", this.read(ACCESS), name);
+      let type = "$var";
+      if (word === "将查到的结果另存为") {
+        this.expect("、");
+        this.expect("变量类型由调用结果确定");
+      } else if (!this.accept("类型由调用结果确定")) {
+        this.expect("按类型");
+        type = this.read(ACCESS);
+      }
+      const declaration = this.node(token, "就地登记", type, name);
       return this.node(token, "实参_3", declaration);
     }
     if (this.narrative && word === "把") return this.readChange(token);
@@ -1522,7 +1884,7 @@ class ExpressionReader {
       const dimension = this.node(token, "数组维度", count);
       return this.node(token, "分配数组", this.node(token, "数组类型", type, dimension));
     }
-    if (this.narrative && word === "数组各项依次为") {
+    if (this.narrative && (word === "数组各项依次为" || word === "所列编号")) {
       return this.node(token, "推断数组", this.readStyle(token, listStyles.get("各格初值为")));
     }
     if (this.narrative && (word === "让" || word === "取")) return this.readMutation(token);
@@ -1551,14 +1913,16 @@ class ExpressionReader {
     }
     if (this.narrative && numberValues.has(word)) return this.node(token, "数", numberValues.get(word));
     if (primitiveNames.has(word)) return this.node(token, "型", primitiveNames.get(word));
+    if (this.narrative && word === "空回调") return this.node(token, "空引用");
     if (constants.has(word)) return this.node(token, constants.get(word));
+    if (this.narrative && word === "一个空格") return this.node(token, "字符", " ");
     if (literals.has(word)) {
       const at = this.here();
       const value = this.quoted();
       if (word === "字符" && value.length !== 1) this.fail("字符须占一组 UTF-16 码元", at);
       return this.node(token, literals.get(word), value);
     }
-    if (word.startsWith('"')) {
+    if (word.startsWith('"') || (this.narrative && word.startsWith("“"))) {
       this.cursor--;
       return this.node(token, "文字", this.quoted());
     }
@@ -1573,6 +1937,7 @@ class ExpressionReader {
       if (!identifiers.test(name)) this.fail("非法标识 " + name, token);
       return "$" + name;
     }
+    if (this.narrative && word === "一份空表") return this.variant(token, "集合", []);
     if (this.narrative && narrativeLists.has(word) && (word !== "接收" || this.peek() === "（"))
       return this.readStyle(token, narrativeLists.get(word));
     if (listStyles.has(word)) return this.readStyle(token, listStyles.get(word));
@@ -1583,6 +1948,9 @@ class ExpressionReader {
       return this.node(token, "数组维度", args[0]);
     }
     if (word === "原样") return this.node(token, "原文段", this.quoted());
+    if (this.narrative && word === "附上" && this.peek().startsWith("“")) {
+      return this.node(token, "原文段", this.quoted());
+    }
     if (this.narrative && (word === "附上" || word === "附上原文")) {
       this.cursor--;
       return this.node(token, "原文段", this.quoted());
@@ -1607,15 +1975,21 @@ class ExpressionReader {
     }
     if (word === "根据") {
       const subject = this.read();
-      if (this.narrative && this.peek().startsWith(alternativesOpening)) {
-        const choices = this.articleBlockReader(this.take()).readArticleSentences();
-        return this.variant(token, "选择值", [subject, ...choices]);
-      }
+      if (this.narrative && this.peek().startsWith(alternativesOpening)) return this.readArticleCases(token, subject);
       this.expect("从下列情形取值");
       return this.variant(token, "选择值", [subject, ...this.readList()]);
     }
-    if (word === "遇到") {
-      const pattern = this.read();
+    if (this.narrative && word === "若为") {
+      const pattern = this.readPatternList(token);
+      this.expect("中的任意一项");
+      const guard = this.peek() === "另需" ? this.read() : null;
+      this.expect("、");
+      this.expect("给出");
+      const value = this.read();
+      return guard ? this.node(token, "匹配分支_2", pattern, guard, value) : this.node(token, "匹配分支", pattern, value);
+    }
+    if (word === "遇到" || (this.narrative && word === "若值在")) {
+      const pattern = word === "若值在" ? this.intervalPattern(token) : this.read();
       const guard = this.peek() === "另需" ? this.read() : null;
       if (this.narrative) this.accept("、");
       this.expect("给出");
@@ -1640,7 +2014,16 @@ class ExpressionReader {
           const items = this.readList().map(item => typeof item === "string" ? this.node(token, "形参_2", item) : item);
           const style = listStyles.get("接收参数");
           params = families.get(style.id).size > 0 ? this.variant(token, style.id, items) : this.node(token, style.id, ...items);
-        } else params = this.node(token, "形参_2", this.read(ACCESS + 1));
+        } else {
+          const subject = this.read(ACCESS);
+          if (this.accept("发来的")) {
+            const notice = this.read(ACCESS + 1);
+            this.expect("时");
+            this.expect("、");
+            return this.finishAssignment(token, "累加", subject, this.articleEventHandler(token, notice));
+          }
+          params = this.node(token, "形参_2", subject);
+        }
       } else if (word.startsWith("调用时")) {
         params = this.variant(token, "参数表", []);
       } else params = this.read();
@@ -1650,18 +2033,7 @@ class ExpressionReader {
       const proceeds = word.startsWith("收到") ? "后这样做" : narrative ? "接着办" : "依次办理";
       if (word === "调用时给出" || this.accept(gives)) return this.node(token, id, params, this.read());
       if (word !== "调用时这样做") this.expect(proceeds);
-      const body = this.take();
-      const article = findArticleCallback(body.word,0);
-      if (!article && !body.word.startsWith("「")) this.fail("请写下接收参数后的正文", body);
-      if (!this.parseBody) this.fail("嵌入过程需要语句读取入口", token);
-      const text = article ? body.word.slice(article.bodyStart,article.bodyEnd) : body.word.slice(1,-1);
-      const block = this.parseBody(text, {
-        line: body.line,
-        column: body.column + (article?.bodyStart ?? 1),
-        article: !!article,
-        locate: this.locate,
-      });
-      return this.node(token, id, params, block);
+      return this.node(token, id, params, this.readCallbackCode(token));
     }
     const expression = (this.narrative && narrativePrefixes.get(word)) || readOps.get(word);
     if (expression) {
@@ -1680,6 +2052,51 @@ class ExpressionReader {
     return "$" + name;
   }
 
+  /** 保留事件的来源参数位置，并按需要为通知参数取名。 */
+  articleEventHandler(token, received, invokeNamedAction = false) {
+    const sender = this.node(token, "形参_2", "$_");
+    const event = this.node(token, "形参_2", received);
+    const parameters = this.variant(token, "参数表", [sender, event]);
+    let action = findArticleCallback(this.peek(), 0) ? this.readCallbackCode(token) : this.read();
+    if (invokeNamedAction && typeof action === "string")
+      action = this.node(token, "先灰度再放量", this.approval(token), action, this.node(token, "实参组"));
+    return this.node(token, "委托过程", parameters, action);
+  }
+
+  /** 按界面动作连接事件，拖放通知可以在动作执行前命名。 */
+  readArticleEvent(token, event) {
+    this.expect("、");
+    let received = "$_";
+    if (this.accept("收到的通知记作") || this.accept("将收到的通知记作")) {
+      received = this.read(ACCESS + 1);
+      if (!this.accept("、")) this.expect("。");
+    }
+    return this.finishAssignment(token, "累加", event, this.articleEventHandler(token, received, true));
+  }
+
+  /** 读取需要多句处理的回调，保留回调起点和作用范围。 */
+  readCallbackCode(token) {
+    const body = this.take();
+    const article = findArticleCallback(body.word, 0);
+    if (!article && !body.word.startsWith("「")) this.fail("请写下接收参数后的正文", body);
+    if (!this.parseBody) this.fail("嵌入过程需要语句读取入口", token);
+    const text = article ? body.word.slice(article.bodyStart, article.bodyEnd) : body.word.slice(1, -1);
+    return this.parseBody(text, {
+      line: body.line,
+      column: body.column + (article?.bodyStart ?? 1),
+      article: !!article,
+      locate: this.locate,
+    });
+  }
+
+  /** 只在委托存在时调用，保留实际传入参数及本次校验。 */
+  conditionalDelegateCall(token, listener) {
+    const target = this.node(token, "绑定成员", "$Invoke");
+    const argumentsList = this.argumentList(token, "实参组", [this.read()]);
+    const call = this.node(token, "先灰度再放量", this.approval(token), target, argumentsList);
+    return this.node(token, "有值时访问", listener, call);
+  }
+
   /** 在最低优先级允许的范围内接续运算符。 */
   read(minimum = CHOICE) {
     this.depth++;
@@ -1687,6 +2104,12 @@ class ExpressionReader {
     let lhs = this.prefix(this.take());
     while (minimum <= ACCESS) {
       const token = this.here();
+      if (this.narrative && controlEventTriggers.has(token.word)) {
+        this.take();
+        const event = this.node(token, "成员", lhs, controlEventTriggers.get(token.word));
+        lhs = this.readArticleEvent(token, event);
+        continue;
+      }
       if (this.narrative && (this.accept("为真") || this.accept("为高电平"))) continue;
       if (this.narrative && (this.accept("为假") || this.accept("为低电平"))) {
         lhs = this.node(token, "并非", lhs);
@@ -1699,9 +2122,31 @@ class ExpressionReader {
         lhs = this.node(token, update, lhs, ...armor);
         continue;
       }
-      if (this.narrative && (this.accept("有值便读") || this.accept("有值便审办"))) {
+      if (this.narrative && this.accept("若已注册便传入")) {
+        lhs = this.conditionalDelegateCall(token, lhs);
+        continue;
+      }
+      if (this.narrative && minimum <= 9 && this.accept("经")) {
+        const mask = this.read();
+        this.expect("筛选后保留的位全为零");
+        const selected = this.node(token, "括定", this.node(token, "位与", lhs, mask));
+        lhs = this.node(token, "等同于", selected, this.node(token, "数", "0"));
+        continue;
+      }
+      if (this.narrative && this.accept("是否以")) {
+        const prefix = this.read();
+        this.expect("开头");
+        this.accept("、");
+        this.expect("比较方式为");
+        const comparison = this.read(ACCESS);
+        const target = this.node(token, "成员", lhs, "$StartsWith");
+        const parameters = this.argumentList(token, "实参组", [prefix, comparison]);
+        lhs = this.node(token, "先灰度再放量", this.approval(token), target, parameters);
+        continue;
+      }
+      if (this.narrative && (this.accept("有值便读") || this.accept("有值便审办") || this.accept("存在时请它"))) {
         const binding = this.node(token, "绑定成员", this.read(ACCESS + 1));
-        const access = token.word === "有值便审办" ? this.approvedCall(token, this.approval(token), binding) : binding;
+        const access = token.word === "有值便读" ? binding : this.approvedCall(token, this.approval(token), binding);
         lhs = this.node(token, "有值时访问", lhs, access);
         continue;
       }
@@ -1727,16 +2172,31 @@ class ExpressionReader {
         lhs = this.node(token, "匹配模式", lhs, pattern);
         continue;
       }
+      if (this.narrative && minimum <= 9 && this.accept("是下列值之一")) {
+        lhs = this.node(token, "匹配模式", lhs, this.readPatternList(token));
+        continue;
+      }
+      if (this.narrative && minimum <= 9 && (this.accept("为") || this.accept("既不为"))) {
+        const first = this.node(token, "常量模式", this.read(10));
+        const negative = token.word === "既不为";
+        this.expect(negative ? "也不为" : "或");
+        const second = this.node(token, "常量模式", this.read(10));
+        const either = this.node(token, "或模式", first, second);
+        const pattern = negative ? this.node(token, "反向模式", this.node(token, "括定模式", either)) : either;
+        lhs = this.node(token, "匹配模式", lhs, pattern);
+        continue;
+      }
       if (this.narrative && minimum <= 9 && this.accept("在")) {
-        const low = this.read();
-        this.expect("至");
-        const high = this.read();
-        const end = this.take();
-        const bounds = intervalBounds.get(end.word);
-        if (!bounds) this.fail("在范围末尾说明是否包含两端", end);
-        const lower = this.node(token, bounds[0], low);
-        const upper = this.node(token, bounds[1], high);
-        lhs = this.node(token, "匹配模式", lhs, this.node(token, "与模式", lower, upper));
+        lhs = this.node(token, "匹配模式", lhs, this.intervalPattern(token));
+        continue;
+      }
+      if (this.narrative && this.accept("已提供")) {
+        const empty = this.node(token, "常量模式", this.node(token, "空引用"));
+        lhs = this.node(token, "匹配模式", lhs, this.node(token, "反向模式", empty));
+        continue;
+      }
+      if (this.narrative && this.accept("还有内容")) {
+        lhs = this.node(token, "并非", this.node(token, "成员", lhs, "$IsEmpty"));
         continue;
       }
       if (this.narrative && this.accept("接着审办")) {
@@ -1831,6 +2291,35 @@ class ExpressionReader {
     const expression = this.read();
     if (this.peek() !== "") this.fail("表达式末尾有多余内容 " + this.peek());
     return expression;
+  }
+
+  /** 读出区间两端和包含规则，比较和按值分支共用同一种匹配。 */
+  intervalPattern(token) {
+    const low = this.read();
+    this.expect("至");
+    const high = this.read();
+    const end = this.take();
+    const bounds = intervalBounds.get(end.word);
+    if (!bounds) this.fail("在范围末尾说明是否包含两端", end);
+    return this.boundedInterval(token, low, high, bounds);
+  }
+
+  /** 将键帽上的名称作为键码枚举成员，用它们界定包含两端的范围。 */
+  keyboardCodePattern(token) {
+    const low = this.node(token, "成员", "$Keys", this.read(ACCESS + 1));
+    this.expect("与");
+    const high = this.node(token, "成员", "$Keys", this.read(ACCESS + 1));
+    this.expect("之间的按键");
+    this.expect("、");
+    this.expect("包含两端");
+    return this.boundedInterval(token, low, high, intervalBounds.get("之间含两端"));
+  }
+
+  /** 最终的匹配同时满足上下界，保留各端自己的包含规则。 */
+  boundedInterval(token, low, high, [lowerKind, upperKind]) {
+    const lower = this.node(token, lowerKind, low);
+    const upper = this.node(token, upperKind, high);
+    return this.node(token, "与模式", lower, upper);
   }
 }
 

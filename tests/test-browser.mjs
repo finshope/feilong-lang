@@ -594,7 +594,7 @@ async function checkPrintRoom(page, waitFor) {
     const draft = await page.js("source.value");
     const speeches = Array.from(draft.matchAll(/^\S+?：“([^”]+)”[。]?$/gm), match => match[1]);
     assert.ok(speeches.length > 1);
-    assert.match(speeches.at(-1), /第 42 格.*漏印龙字.*字样齐全/);
+    assert.match(speeches.at(-1), /第42格.*漏印龙字.*字样齐全/);
     const visible = (await page.js(`${receipt}.innerText`)).split("\n\n");
     assert.deepEqual(visible.slice(1, -1), speeches);
 
