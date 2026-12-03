@@ -48,8 +48,8 @@ test("宿主补偿未签收单列未知结果，异常及内部字段不传出",
 
 test("编译期核对事务和原投递；成功提交只公布最后一版端口", () => {
   const editable = source.replaceAll("\r\n", "\n");
-  assert.throws(() => Feilong.compile(editable.replace("投递「窗口已鸣铃」公报。\n", "")), {code:"HostReceiptError"});
-  assert.throws(() => Feilong.compile(editable.replace("先保存当前状态，供出错时恢复。\n", "")), {code:"GateCheckFailedError"});
+  assert.throws(() => Feilong.compile(editable.replace("把「窗口已鸣铃」公报发出去。\n", "")), {code:"HostReceiptError"});
+  assert.throws(() => Feilong.compile(editable.replace("先把当前的状态留作回退起点。\n", "")), {code:"GateCheckFailedError"});
   const vm = new Feilong.VM(Feilong.compile(source.replace("请求将「窗口已鸣铃」公报的投递状态还原到发出前。", "在「已核库存」一栏记下 5。")));
   frame(vm,"初始化");
   frame(vm,"心跳");

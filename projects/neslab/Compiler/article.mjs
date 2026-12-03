@@ -229,10 +229,19 @@ function successiveReads(item) {
 }
 
 const explanationHeading = /^(「[^」]+」)的(取法|做法|判定依据|各段|核对项目)如下$/u;
+const evidenceHeading = /^要(?:证明|确认)(「[^」]+」)，须(?:核验|复核)以下条件$/u;
 const explanationEndings = new Map([
   ["各段", "最后按顺序接成一段文字"],
   ["核对项目", "各项都通过，这次核对才通过"],
 ]);
+
+/** 两种举证句都登记同一种判定依据，交给下一句在使用处求值。 */
+function readExplanationHeading(text) {
+  const titled = explanationHeading.exec(text);
+  if (titled) return {name:titled[1], kind:titled[2]};
+  const evidence = evidenceHeading.exec(text);
+  if (evidence) return {name:evidence[1], kind:"判定依据"};
+}
 
 /** 命名说明归给随后的完整句子，复句的各小句仍共用这份说明。 */
 function explanations(items, fail) {
@@ -241,7 +250,7 @@ function explanations(items, fail) {
   let definitions = [];
   for (let index = 0; index < items.length; index++) {
     const item = items[index];
-    const title = explanationHeading.exec(item.text.split("\n").at(-1));
+    const title = readExplanationHeading(item.text.split("\n").at(-1));
     if (!title) {
       if (definitions.length) {
         spans.push({ start: item.start, end: item.start + item.text.length, definitions });
@@ -250,12 +259,12 @@ function explanations(items, fail) {
       rows.push(item);
       continue;
     }
-    const [, name, kind] = title;
+    const {name, kind} = title;
     const first = index + 1;
     const ending = explanationEndings.get(kind);
     do {
       index++;
-      if (index === items.length || explanationHeading.test(items[index].text))
+      if (index === items.length || readExplanationHeading(items[index].text))
         fail(item, "这项说明缺少最后一句");
     } while (ending ? items[index].text !== ending : !/^(?:结果取|最后，)/u.test(items[index].text));
     if (ending && index === first) fail(item, "请在说明中列出内容");

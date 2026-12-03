@@ -52,7 +52,7 @@ test("八份中文原稿各有篇名，正文逐行参与编译，单值条件�
   for (const [index, logical] of prose.text.split("\n").entries()) {
     if (!logical.startsWith("#")) executableLines.add(prose.point(index + 1, 1).line);
   }
-  const definitions = [...FeilongWords.forms("下文所说的"), "这里说的", "所谓", "要算出"];
+  const definitions = [...FeilongWords.forms("下文所说的"), ...FeilongWords.forms("要证明"), "这里说的", "所谓", "要算出"];
   const notes = FeilongWords.forms("旁白");
   const names = new Set();
   for (const [index, text] of lines.entries()) {
@@ -74,8 +74,9 @@ test("八份中文原稿各有篇名，正文逐行参与编译，单值条件�
       assert.ok(prose.text.includes("且不代表 本次计算以后 且不能推出 本段以外的用途"));
       continue;
     }
-    if (sentence.startsWith("本部门交件前要过十一道关，依次是")) {
-      const actions = sentence.split("，")[1].replace("依次是", "").split("、");
+    const checklist = /^本部门交件(?:前要过十一道关，依次是|前依次经过)([^，]+)，/u.exec(sentence);
+    if (checklist) {
+      const actions = checklist[1].replace(/这十一关$/u, "").split("、");
       assert.equal(actions.length, 11);
       assert.ok(prose.text.includes("审计围栏\n" + actions.join("\n")));
       continue;

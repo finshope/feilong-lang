@@ -160,3 +160,16 @@ test("读档字段依原文次序逐个读取写回，调换两个名字也调�
   assert.notEqual(changed.code, original.code);
   assert.deepEqual(changed, run(source.replace(restore, singleReads([fields[1], fields[0], ...fields.slice(2)]))));
 });
+
+test("举证段换一种说法仍在原分支核验，改动证据会改变生成的判断", async () => {
+  const reader = await createTypedReader(profileSchema());
+  const source = await readFile(new URL("../Sources/Desktop/PixelView.feilong", import.meta.url), "utf8");
+  const original = "要确认「无显像管效果且整数倍率恰好填满窗口」，须复核以下条件。";
+  const alternate = "要证明「无显像管效果且整数倍率恰好填满窗口」，须核验以下条件。";
+  const predicate = "结果取显像管效果为假并且客户区尺寸的宽度值大于零";
+  assert.ok(source.includes(original) && source.includes(predicate));
+  const baseline = compileModule(source, reader);
+  assert.deepEqual(compileModule(source.replace(original, alternate), reader), baseline);
+  assert.notEqual(compileModule(source.replace(predicate, predicate.replace("为假", "为真")), reader).code, baseline.code);
+  assert.throws(() => compileModule(source.replace("校验交接结果的一致性", "忽略交接差异"), reader), /GateCheckFailedError/u);
+});

@@ -194,7 +194,7 @@ test("命名条件检查声明、作用域及语法，连写的限定不可缺�
   for (const compile of [Feilong.compile, input => compiler.compile(input)]) {
     for (const [source, line] of [
       [[start, definition], 1],
-      [[definition, definition], 2],
+      [[definition, "要证明「可以登记」，须核验「件数」不为零。"], 2],
       [[definition, "本部门负责「另一个部门」。", start], 3],
       [[definition.replace("不为零", "+")], 1],
       [[definition, "若「可以登记」 并且 件数 > 1，就转到「登记」。"], 2],
@@ -213,7 +213,7 @@ test("紧写算符可以换成连接词，两个部门可以分别解释同名�
   const lines = [
     "本部门负责「首部」。", "下文所说的「已经就绪」，指的是 甲!=2&&乙==4||丙==0。",
     "若「已经就绪」，就转到「甲处」。", "本部门负责「次部」。",
-    "下文所说的「已经就绪」，指的是 [10] 不为零。", "若「已经就绪」，便转往「乙处」。",
+    "要确认「已经就绪」，还得核对 [10] 不为零。", "若「已经就绪」，便转往「乙处」。",
   ];
   const source = lines.join("\n");
   for (const input of [source, FeilongWords.rewrite(source, 903, vocabulary)]) {

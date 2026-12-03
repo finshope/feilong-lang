@@ -144,9 +144,9 @@ if (typeof module === "object" && module.exports) {
           protectedRanges.push([start, start + text.length]);
           continue;
         }
-        const list = /^\s*(?:本部门交件前要过十一道关，依次是([^，。]+)，最后预演一次，核对结果|本部门交件时依次办理([^，。]+)，再做一次一致性预演)。\s*$/u.exec(text);
+        const list = /^\s*本部门交件(?:前要过十一道关，依次是([^，。]+)，最后预演一次，核对结果|(?:时依次办理([^，。]+)|前依次经过([^，。]+)这十一关)，再做一次一致性预演)。\s*$/u.exec(text);
         if (list) {
-          const names = list[1] ?? list[2];
+          const names = list[1] ?? list[2] ?? list[3];
           const first = start + text.indexOf(names);
           let next = first;
           const signatures = names.split("、").map(word => {
@@ -158,7 +158,7 @@ if (typeof module === "object" && module.exports) {
           protectedRanges.push([start,start+text.length]);
           continue;
         }
-        const useList = /^\s*(?:(?:核对清单并预演后，开始|按清单交接，办理)「([^」]+)」|照这张清单办好交接，请「([^」]+)」接手)。\s*$/u.exec(text);
+        const useList = /^\s*(?:(?:核对清单并预演后，开始|按清单交接，办理|本次交接按清单先灰度再放量，办理)「([^」]+)」|照这张清单办好交接，请「([^」]+)」接手)。\s*$/u.exec(text);
         if (useList) {
           const open = start + text.length - text.trimStart().length;
           const destination = piece(useList[1] ?? useList[2], start + text.indexOf("「") + 1, "name");
@@ -390,14 +390,19 @@ if (typeof module === "object" && module.exports) {
     if (closing.length) fail("条件缺少右侧的「" + closing.at(-1) + "」。", end);
   }
 
+  /** 识别条件定义或取证口径的开头；两种说法各自配套谓词。 */
+  function conditionHead(word, slots) {
+    return slots.find(word, "下文所说的") ?? slots.find(word, "要证明");
+  }
+
   /** 只在本部门登记原表达式；每次引用时按当时的寄存器和内存重新读取。 */
   function defineCondition(words, end, slots, conditions, known, canonical, fail, quota) {
-    const head = slots.find(words[0], "下文所说的");
+    const head = conditionHead(words[0], slots);
     if (!head) return false;
     const [, name, comma, predicate] = words;
-    const meaning = slots.find(predicate, "指的是");
+    const meaning = slots.find(predicate, head.term === "要证明" ? "须核验" : "指的是");
     if (name?.kind !== "name" || comma?.kind !== "comma" || !meaning) {
-      fail("请在「下文所说的」后用直角引号标出条件名，再用逗号和「指的是」引出判断。", words[0].start);
+      fail("条件名须用直角引号。用「下文所说的……，指的是……」或「要证明……，须核验……」写出判断。", words[0].start);
     }
     if (conditions.local.has(name.text)) fail("本部门已定义条件「" + name.text + "」。", name.start);
     slots.use(head);
@@ -1191,7 +1196,7 @@ if (typeof module === "object" && module.exports) {
     }
     const conditions = {names: new Set(), local: new Map()};
     for (const {words} of records) {
-      if (words?.[1]?.kind === "name" && slots.find(words[0], "下文所说的")) conditions.names.add(words[1].text);
+      if (words?.[1]?.kind === "name" && conditionHead(words[0], slots)) conditions.names.add(words[1].text);
     }
     const introduction = selfRequest(records, slots, known, canonical, proseCanonical, fail, source.length);
     const oneTime = introduction ? introduction.business : oneShot(records, slots, known, canonical, fail, source.length);

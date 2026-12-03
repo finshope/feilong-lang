@@ -64,8 +64,16 @@ const chapterCalls = /^调用操作或创建对象前，依次通过([^，]+)十
 const chapterRehearsal = "接着预演一次，核对结果是否一致";
 const articleProcedures = "调用操作或创建对象前，先完成十一项手续";
 const articleProcedureNames = /^手续名称依次是([^，、和]+(?:、[^，、和]+)*)和([^，、和]+)$/u;
-const articleRehearsal = "随后预演一次，核对交接结果是否一致";
-const chapterWrites = "本篇只在本次执行中授权写入，而且只能写到当前作用域内的目标";
+const articleRehearsals = new Set([
+  "随后预演一次，核对交接结果是否一致",
+  "完成手续并非已经交付，还须预演一次，校验交接结果的一致性",
+  "门禁通过后先做一次dry-run，核对交接结果是否一致",
+]);
+const chapterWriteGrants = new Set([
+  "本篇只在本次执行中授权写入，而且只能写到当前作用域内的目标",
+  "本次获准写入，不代表可以改写别处，许可只及当前作用域",
+  "这次签发的不是永久写入权，而是本次执行在当前作用域内的写入许可",
+]);
 const parameterModes = new Map([["向外写出", "out"], ["借用原处", "ref"], ["可以是一列", "params"]]);
 
 /** 取篇首的题目与归属，完整开篇仍由段落读取器核查。 */
@@ -170,10 +178,11 @@ class NarrativeReader extends ProseReader {
       const procedures = trip[1].split("、");
       if (article) procedures.push(trip[2]);
       const rehearsal = this.sentences[this.cursor++];
-      if (rehearsal?.text !== (article ? articleRehearsal : chapterRehearsal) || rehearsal.ending !== "。")
+      const rehearses = article ? articleRehearsals.has(rehearsal?.text) : rehearsal?.text === chapterRehearsal;
+      if (!rehearses || rehearsal.ending !== "。")
         this.fail(rehearsal, "GateCheckFailedError：关卡之后需要预演并核对结果");
       const write = this.sentences[this.cursor++];
-      if (write?.text !== chapterWrites || write.ending !== "。")
+      if (!chapterWriteGrants.has(write?.text) || write.ending !== "。")
         this.fail(write, "ExtrapolationPanic：请写明本次执行时间和当前作用域");
       this.policy = makeExpressionPolicy([...procedures, "预演"], ["此处有效", "限于当前范围"], this.point(names.start));
       if (asArticle) {

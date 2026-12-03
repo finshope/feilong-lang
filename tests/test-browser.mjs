@@ -800,7 +800,7 @@ async function benchmarkUI(page) {
 
 await mkdir(standalone);
 await mkdir(downloads);
-await copyFile(new URL("../build/index.html", import.meta.url), path.join(standalone, "index.html"));
+await copyFile(new URL("../projects/snake/index.html", import.meta.url), path.join(standalone, "index.html"));
 const chrome = spawn(findChrome(), [
     "--headless=new", "--disable-background-networking", "--disable-component-update", "--disable-sync",
     "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding",
