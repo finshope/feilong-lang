@@ -41,7 +41,7 @@ function verifyUnitDomain(source, filename, domain, lastDeclarationLine) {
   }
 }
 
-/** 合并八个源段的文件头。所有部门使用同一批别称，保留物理文件边界以验证签发者。 */
+/** 合订八个源段，分别核对各部门的权限声明，汇总共用的计数约定和同名同址的账栏。 */
 export function joinCompilerUnits(sections) {
   assert.equal(sections.length, units.length, "编译器源段清单不完整");
   const declarationsAtTop = [];
@@ -64,7 +64,19 @@ export function joinCompilerUnits(sections) {
     const lastDeclarationLine = lastDeclarations[i] ? declarationsAtTop.length + lastDeclarations[i] : 0;
     verifyUnitDomain(header + bodies[i], filename, domain, lastDeclarationLine);
   }
-  return header + bodies.join("\n\n") + "\n";
+  const ledger = new Set();
+  const {local, shared} = FeilongProse.countAgreement;
+  const chapters = bodies.map(body => body.split("\n"));
+  const usesSharedCount = chapters.every(chapter => chapter.includes(local));
+  const assembled = chapters.map((chapter, index) => chapter.filter(line => {
+    if (usesSharedCount && index > 0 && line === local) return false;
+    if (!FeilongReading.isLedgerDeclaration(line)) return true;
+    const declaration = line.trim();
+    if (ledger.has(declaration)) return false;
+    ledger.add(declaration);
+    return true;
+  }).map(line => usesSharedCount && line === local ? shared : line).join("\n"));
+  return header + assembled.join("\n\n") + "\n";
 }
 
 /** 返回可直接送入原始或自举编译器的完整肥龙语案卷。 */

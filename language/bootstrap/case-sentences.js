@@ -5,6 +5,7 @@
   const token = /dry-run|[0-9]+|[A-Za-z_\u4e00-\u9fff][A-Za-z0-9_\u4e00-\u9fff]*|==|!=|<=|>=|&&|\|\||[+*/%()\[\]!<>=-]|[^\s]/gu;
   const gates = /^经过([^，]+)，再做一致性预演，然后请「([^」]+)」办理$/du;
   const guardedCall = /^请「([^」]+)」之前，依次过([^，]+)十一道关，再预演一次并核对结果$/du;
+  const checkedCall = /^依次办理([^，]+)，预演核对后交给「([^」]+)」$/du;
   const writtenCall = /^请「([^」]+)」接手之前，先按顺序办完十一项手续。依次要([^。]+)。最后预演一次，核对交接结果$/du;
   const nextProcedure = /^转去「([^」]+)」之前，先按顺序办完十一项手续。依次要([^。]+)。最后预演一次，核对交接结果$/du;
 
@@ -57,6 +58,7 @@
   sentence(`若${value}显示落点已被占用，就去${name}`, "核验 $1 只能证明 $2");
   sentence(`若${value}，就去${name}`, "核验 $1 只能证明 $2");
   sentence(`核对${value}，条件不成立就封存本轮`, "审计 $1 否则冻结证据链");
+  sentence(`核对${name}是否为零，若为零就封存本轮`, "审计 $1 != 0 否则冻结证据链");
   sentence(`还要核对${value}，对不上就封存这一轮`, "审计 $1 否则冻结证据链");
   sentence(`接下来转到${name}`, "证据链转交 $1");
   sentence(`把${value}写进第${value}格`, "存证 [ $2 ] 而是 $1");
@@ -69,6 +71,7 @@
   sentence("这一轮到这里就办完了", "证据链统一归档");
   sentence("办完就交还给来请的人", "复核完毕");
   sentence("办完后返回调用处", "复核完毕");
+  sentence("成品指令已经写完，交还编译调度部门", "复核完毕");
   sentence("先保存当前状态，供出错时恢复", "备份与恢复演练");
   sentence("出错时恢复先前保存的状态，并结束本轮", "发现异常立即回滚并统一归档");
   sentence("将碰撞登记在案", "事故归档");
@@ -96,6 +99,7 @@
   sentence(`若${value}，就撤回${name}`, "反方举证 若 $1 则撤回 $2");
   sentence(`若${value}，就撤回签发许可的${name}`, "反方举证 若 $1 则撤回 $2");
   sentence(`若${value}，就撤回准予签发的${name}`, "反方举证 若 $1 则撤回 $2");
+  sentence(`若${value}，就撤回准予签发的结论`, "反方举证 若 $1 则撤回 判断");
   sentence(`另把${value}原样存作${name}`, "但保留 $2 取证 $1");
   sentence(`本拍只准${name}做一次${name}，对象是${value}`, "准予 仅限主体 $1 动作 $2 对象 $3 本拍 一次");
   sentence(`这一拍只把${name}这件事交给${name}做一次，对象是${value}`, "准予 仅限动作 $2 动作 $1 对象 $3 本拍 一次");
@@ -172,7 +176,7 @@
     "记录指纹 $2 而是 确认未见 ( $1 )");
   sentence(`试着把${name}中未找到占用记录的结论登记在${name}一栏`, "记录指纹 $2 而是 确认未见 ( $1 )");
   sentence(`登记${name}线路，由${name}负责${name}，只许写到${name}`, "注册线路 $1 仅供 $2 动作 $3 仅准 $4");
-  sentence(`从${name}量得${value}，记入${name}`, "只能证明 $3 线路 $1 取证 $2");
+  sentence(`从${name}(?:量得|线路测得的电平为)${value}，记入${name}`, "只能证明 $3 线路 $1 取证 $2");
   sentence(`把${name}的引脚状态显示在${name}`, "显示引脚 $1 输出到 $2");
   sentence(`从${name}核对前后相邻的两拍，把上升沿记入${name}，缺证就${name}`,
     "查证上升沿 $2 依据 $1 相邻两拍 待补证则 $3");
@@ -304,7 +308,7 @@
     start += leading;
     const body = sentence[1].trimEnd();
     const end = start + sentence[1].length;
-    const itinerary = gates.exec(body);
+    const itinerary = gates.exec(body) ?? checkedCall.exec(body);
     if (itinerary) return gateRecords(itinerary, start, end);
     const guarded = readChecklist(body);
     if (guarded) return gateRecords(guarded, start, end, 2, 1);
@@ -339,6 +343,8 @@
   /** 给换词器交回实际受理人和清单原文；各项再按原有门禁含义选择动词。 */
   function callChecklist(line) {
     const body = line.trim().replace(/。$/u,"");
+    const checked = checkedCall.exec(body);
+    if (checked) return {target:checked[2], actions:checked[1].split("、").map(term=>term.trim())};
     const match = readChecklist(body);
     return match && {target:match[1], actions:match[2].split("、").map(term=>term.trim())};
   }

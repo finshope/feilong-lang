@@ -9,6 +9,10 @@ if (typeof module === "object" && module.exports) {
   // 原文与归约后的逻辑行共享编译器源码尺寸上限。
   const limits = Object.freeze({source: 65536, lines: 2048, tokens: 96, digits: 78, bits: 256});
   const gateActions = Object.freeze(["核验", "探针", "检查", "审计", "评估", "冻结", "快照", "哈希", "夹具", "门禁", "回滚"]);
+  const countAgreement = Object.freeze({
+    local: "本段的计数只在这次运算中有效，其他用途另行核对。",
+    shared: "各部门的计数各自只在本次运算中有效，其他用途另行核对。",
+  });
   const PUNCTUATION = /[。；，、？！「」“”《》（）：…—]/u;
   const ONE_SHOT_END = "这笔账就算到这里";
   const SELF_REPORT_STARTS = ["这不是一段普通文本", "请把这段话当作肥龙语跑一遍"];
@@ -154,7 +158,7 @@ if (typeof module === "object" && module.exports) {
           protectedRanges.push([start,start+text.length]);
           continue;
         }
-        const useList = /^\s*(?:核对清单并预演后，开始「([^」]+)」|照这张清单办好交接，请「([^」]+)」接手)。\s*$/u.exec(text);
+        const useList = /^\s*(?:(?:核对清单并预演后，开始|按清单交接，办理)「([^」]+)」|照这张清单办好交接，请「([^」]+)」接手)。\s*$/u.exec(text);
         if (useList) {
           const open = start + text.length - text.trimStart().length;
           const destination = piece(useList[1] ?? useList[2], start + text.indexOf("「") + 1, "name");
@@ -163,8 +167,8 @@ if (typeof module === "object" && module.exports) {
           continue;
         }
       }
-      if (!words.length && ["本段的记数只在这次运算中有效，其他用途另行核对。","往下记的数只在本次计算中有效，用途也限于本段。"].includes(text.trim())) {
-        records.push({writeAgreement:true, end:start + text.length});
+      if (!words.length && ["本段的记数只在这次运算中有效，其他用途另行核对。",countAgreement.local,countAgreement.shared,"往下记的数只在本次计算中有效，用途也限于本段。"].includes(text.trim())) {
+        records.push({writeAgreement:true, sharedWriteAgreement:text.trim() === countAgreement.shared, end:start + text.length});
         protectedRanges.push([start,start + text.length]);
         continue;
       }
@@ -1204,6 +1208,7 @@ if (typeof module === "object" && module.exports) {
       protectedRanges = protectPreface(lines, protectedRanges, rewriteTerms, oneTime?.opening ?? source.length);
     }
     let callAgreement;
+    let sharedWriteAgreement = false;
     const logical = introduction && !oneTime ? records : records.flatMap(record => {
       if (record.callAgreement) {
         const list = record.callAgreement;
@@ -1224,6 +1229,7 @@ if (typeof module === "object" && module.exports) {
       }
       if (record.writeAgreement) {
         slots.writeAgreement = true;
+        if (record.sharedWriteAgreement) sharedWriteAgreement = true;
         return [];
       }
       if (record.declaration || !record.words?.length) return [record];
@@ -1243,7 +1249,7 @@ if (typeof module === "object" && module.exports) {
       const words = proceedingsLines?.[0] ?? finished.filter(word => word.kind !== "comma");
       if (canonical(words[0].text) === "门禁域") {
         conditions.local.clear();
-        slots.writeAgreement = false;
+        slots.writeAgreement = sharedWriteAgreement;
         callAgreement = undefined;
       }
       if (oneTime && !record.generatedEntry && ["门禁", "门禁域"].includes(canonical(words[0].text))) {
@@ -1299,5 +1305,5 @@ if (typeof module === "object" && module.exports) {
     };
   }
 
-  globalThis.FeilongProse = {read, limits, gateActions, infixPrecedence};
+  globalThis.FeilongProse = {read, limits, gateActions, infixPrecedence, countAgreement};
 })();

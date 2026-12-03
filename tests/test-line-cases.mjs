@@ -12,7 +12,7 @@ const compiler = (await rebuild()).compiler;
 const sign = source.split("\n").find(line => line.startsWith("签发边沿票"));
 const relay = source.split("\n").find(line => line.startsWith("逐级转签"));
 const use = source.split("\n").find(line => line.startsWith("核销边沿票"));
-const scenarios = source.replace(/拍序 % 4 (?:!=|不等于) 3/u,"探针(level)");
+const scenarios = source.replace(/\( 拍序 % 4 \) (?:!=|不等于) 3/u,"探针(level)");
 const gate = label => ["审计围栏",...Feilong.gateActions,"进行 dry-run 以检验一致性","先灰度再放量 "+label].join("\n");
 
 /** 用自编译产物的磁盘格式回装，与 CLI 使用同一个入口。 */
@@ -56,8 +56,8 @@ test("高、高、低、高的真实总线案卷经过三级，四拍产生三�
 });
 
 test("自然句可混用十一道关的登记别称，逐关次序和实测结果保持一致", () => {
-  const variant = mixed.replace("依次过核验、探针、检查、审计、评估、冻结、快照、哈希、夹具、门禁、回滚",
-    "依次过核对、探针、检查、稽核、评估、冻结、现场留影、哈希、夹具、关卡、回退现场");
+  const variant = mixed.replace("依次办理核验、探针、检查、审计、评估、冻结、快照、哈希、夹具、门禁、回滚",
+    "依次办理核对、探针、检查、稽核、评估、冻结、现场留影、哈希、夹具、关卡、回退现场");
   assert.notEqual(variant, mixed);
   const vm = machine(variant);
   const statuses = Array.from({length: 4}, () => tick(vm).status);

@@ -108,7 +108,7 @@ test("同行第二句及逗号续行的错误列均指向 CRLF 原文", () => {
 test("连续自然行文能完成一次独立借伞账并输出余数", async () => {
   const file = await readFile(new URL("../examples/门房借伞.feilong", import.meta.url), "utf8");
   const paragraph = file.replace(/[\r\n]+/g, "");
-  const revised = paragraph.replace("三把", "五把").replace("一把", "两把").replace("余伞那一栏", "备用伞那一栏");
+  const revised = paragraph.replace("三把", "五把").replace("一把", "两把").replace("「余伞」那一栏", "「备用伞」那一栏");
   for (const [source, output] of [[file, {余伞: 2}], [paragraph, {余伞: 2}], [revised, {备用伞: 3}]]) {
     const compiled = compiler.compile(source, true);
     assert.equal(compiled.artifact.source, source);

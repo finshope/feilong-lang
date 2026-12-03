@@ -95,7 +95,7 @@ test("不合法常量候选的首次值分叉归档，基线仍可执行", () =>
 
 test("后端在签收前重写候选，即使等值重写也使裁定失效", () => {
   const anchor="核验 [ 1190000 + 送审索引 ] 只能证明 编码选定的版本";
-  const altered=changed(anchor,"存证 [节点读址] 而是 [节点读址]\n"+anchor);
+  const altered=changed(anchor,"存证 [节点读取地址] 而是 [节点读取地址]\n"+anchor);
   assert.throws(()=>altered.compile(example),{code:"StaleRulingError"});
 });
 

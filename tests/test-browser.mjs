@@ -594,7 +594,7 @@ async function checkPrintRoom(page, waitFor) {
     const draft = await page.js("source.value");
     const speeches = Array.from(draft.matchAll(/^\S+?：“([^”]+)”[。]?$/gm), match => match[1]);
     assert.ok(speeches.length > 1);
-    assert.match(speeches.at(-1), /第42格.*漏印龙字.*字样齐全/);
+    assert.match(speeches.at(-1), /第四十二格.*漏印龙字.*字样齐全/);
     const visible = (await page.js(`${receipt}.innerText`)).split("\n\n");
     assert.deepEqual(visible.slice(1, -1), speeches);
 
@@ -619,7 +619,7 @@ async function checkPrintRoom(page, waitFor) {
     assert.match(revision, /放量/);
 
     await click(page, "label[for=tab-source]");
-    const corrected = draft.replace("「漏印龙字」写入第42格", "「字样齐全」写入第42格");
+    const corrected = draft.replace("「漏印龙字」写入第四十二格", "「字样齐全」写入第四十二格");
     assert.notEqual(corrected, draft);
     await edit(page, corrected);
     await waitFor(`${settled} && /^待补印\\s+0$/m.test(vars.textContent)`);

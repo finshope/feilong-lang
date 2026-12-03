@@ -41,7 +41,10 @@ test("八份中文原稿各有篇名，正文逐行参与编译，单值条件�
   const source = await compilerSource();
   const lines = source.split("\n");
   const prose = FeilongProse.read(source, vocabulary);
-  assert.doesNotMatch(source, /[A-Za-z#：:〈〉()（）]|^[ \t]+\S/mu);
+  const proseText = source.replace(/^.*预演的英文保留字写作.*$/mu, line => line.replace(/「(?:dry-run|dry|run)」/gu, ""));
+  assert.doesNotMatch(proseText, /[A-Za-z#：:〈〉()（）]|^[ \t]+\S/mu);
+  assert.equal(lines.filter(line => line === FeilongProse.countAgreement.shared).length, 1);
+  assert.ok(!lines.includes(FeilongProse.countAgreement.local));
   assert.equal(prose.titles.length, 8);
   assert.equal(new Set(prose.titles.map(heading => heading.text)).size, 8);
   const titleLines = new Set(prose.titles.map(heading => heading.line));
@@ -67,7 +70,7 @@ test("八份中文原稿各有篇名，正文逐行参与编译，单值条件�
       assert.ok(!prose.text.includes("「" + ledger[2] + "」栏"), "账栏没有归约：" + sentence);
       continue;
     }
-    if (sentence === "本段的记数只在这次运算中有效，其他用途另行核对。") {
+    if (sentence === FeilongProse.countAgreement.shared) {
       assert.ok(prose.text.includes("且不代表 本次计算以后 且不能推出 本段以外的用途"));
       continue;
     }

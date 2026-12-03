@@ -10,24 +10,25 @@
   const cellName = new RegExp("账本的第(" + count + ")格是「(" + name + ")」栏。", "uy");
   const namedCell = new RegExp("「(" + name + ")」栏" + contents, "uy");
   const pointedCell = new RegExp("「(" + name + ")」指向的格子" + contents, "uy");
-  const relativeCell = new RegExp("「(" + name + ")」往(前|后)(" + count + ")格" + contents, "uy");
+  const relativeCell = new RegExp("「(" + name + ")」往(前|后)(" + count + ")格(?:处)?" + contents, "uy");
   const interval = new RegExp("「(" + name + ")」在(" + count + ")至(" + count + ")之间", "uy");
   const input = new RegExp("输入口「(" + name + ")」的读数", "uy");
   const opposite = new RegExp("「(" + name + ")」的相反数","uy");
-  const remainder = new RegExp("「(" + name + ")」除以\\s*(" + count + ")\\s*后的余数", "uy");
+  const remainder = new RegExp("「(" + name + ")」除以\\s*(" + count + "|「" + name + "」)\\s*后的余数", "uy");
   const endAddress = /的格中的值|的格中(?=读出|取出|读取)|的格子(?:里的值|中的值)?/uy;
   const definition = new RegExp("(?:这里说的|所谓)「(" + name + ")」，(?:指的是|就是)([^。\r\n]+)。|要算出「(" + name + ")」，就取([^。\r\n]+)。","uy");
   const inputPorts = new Map(Object.entries({累加器原值:"a", 操作数字节:"value", 状态原字节:"status", 当前指令编号:"op", 索引寄存器原值:"x",
-    最高分记录:"best", 玩家指令:"command", 方向按键:"key"}));
+    最高分记录:"best", 玩家指令:"command", 入口指令:"command", 方向按键:"key"}));
   const outputPorts = new Map(Object.entries({算术回执:"result", 历史最高分:"best", 游戏状态:"state", 本局得分:"score", 蛇身长度:"length",
     食物位置:"food", 移动方向:"direction", 反向拒绝次数:"reverse", 反向转弯请求被拒次数:"reverse", 审查等级:"tier", 本拍抽查次数:"rounds", 引脚电平:"pin", 中断锁存状态:"latched"}));
   const report = new RegExp("送到主机的「(" + name + ")」一栏", "uy");
-  const randomBelow = new RegExp("从零起抽一个小于「(" + name + ")」的数","uy");
+  const randomBelow = new RegExp("(?:从零起抽一个小于|随机抽一个从零起且小于)「(" + name + ")」的数","uy");
   const evidence = new RegExp("「(" + name + ")」(已经找到目标|已经查完整个范围仍未见到目标)","uy");
   const part = new RegExp("「(" + name + ")」的(低|第)(" + count + ")位", "uy");
   const shift = new RegExp("「(" + name + ")」从第(" + count + ")位起放", "uy");
   const joinedNumber = new RegExp("(加上|减去|乘以|除以|不超过|不低于|不等于|大于|小于|等于|模)(" + count + ")(?=$|[\\s。，；]|加上|减去|乘以|除以|并且|或者)", "uy");
   const common = new RegExp("「(" + name + ")」和「(" + name + ")」从第(" + count + ")位到第(" + count + ")位(?:共有|都置一)的位值", "uy");
+  const keptBits = new RegExp("「(" + name + ")」从第(" + count + ")位到第(" + count + ")位保留的位值", "uy");
   const numerals = "零一二三四五六七八九";
   const digitRange = new RegExp("^从第(" + count + ")位到第(" + count + ")位逐位比较「(" + name + ")」和「(" + name + ")」，把两边同为一的位留下，记作「(" + name + ")」。$","u");
   const scaleBit = new RegExp("^把「(" + name + ")」左移(" + count + ")位，所得的位值记作「(" + name + ")」。$","u");
@@ -35,10 +36,12 @@
   const byteReceipt = /^回执从低位起依次填入(「[^」]+」(?:、?「[^」]+」)*和「[^」]+」)，每项占一个字节。填好后，送到主机的「([^」]+)」一栏。$/u;
   const flag = new RegExp("^「(" + name + ")」(为零|非负)时，把「(" + name + ")」置一，否则清零。$","u");
   const compareFlag = /^如果「([^」]+)」与「([^」]+)」(相同|不同)，就把「([^」]+)」记为一，否则记为零。$/u;
+  const flagValue = /^如果(「[^」]+」(?:除以[^，]+后的余数)?)(等于|不等于)([^，]+)，就把「([^」]+)」记为一，否则记为零。$/u;
   const bothFlags = /^只有「([^」]+)」和「([^」]+)」都成立，才把「([^」]+)」置一，其余情况清零。$/u;
   const sum = /^「([^」]+)」是(「[^」]+」(?:、?「[^」]+」)*和「[^」]+」)的和。$/u;
   const difference = /^(?:用|拿)(「[^」]+」|[0-9]+)减去(「[^」]+」|[0-9]+)，差值记作「([^」]+)」。$/u;
   const addTo = /^把「([^」]+)」加到「([^」]+)」上。$/u;
+  const drawNumber = /^从零起随机抽一个小于「([^」]+)」的数，再把抽中的数记为「([^」]+)」。$/u;
   const subtractKept = new RegExp("^从「(" + name + ")」的低(" + count + ")位里减去它的低(" + count + ")位，所得的差记作「(" + name + ")」。$","u");
   const articleTitle = /^《([^《》\s。#]+)》$/u;
   let infixPattern;
@@ -55,7 +58,7 @@
     }
     return at(infixPattern,source,cursor);
   }
-  const boundaries = /[〈〉]|第(?:[0-9零一二三四五六七八九十两]+格|〈)|输入口「|送到主机的「|从零起抽一个小于|」的(?:相反数|[低第])|」已|」从第|」和「|」栏|」在|」指向的格子|」往[前后]|地址为|(?:这里说的|所谓|要算出)「/u;
+  const boundaries = /[〈〉]|第(?:[0-9零一二三四五六七八九十两]+格|〈)|输入口「|送到主机的「|从零起抽一个小于|随机抽一个从零起且小于|」的(?:相反数|[低第])|」已|」从第|」和「|」栏|」在|」指向的格子|」往[前后]|地址为|(?:这里说的|所谓|要算出)「/u;
 
   /** 读取位号和账格中常见的个位、十位或十进制数。 */
   function quantity(word) {
@@ -71,6 +74,12 @@
   function at(pattern, source, cursor) {
     pattern.lastIndex = cursor;
     return pattern.exec(source);
+  }
+
+  /** 判断一整行是否为账栏声明，供多部门原稿合订使用。 */
+  function isLedgerDeclaration(line) {
+    const text = line.trim();
+    return at(cellName, text, 0)?.[0] === text;
   }
 
   /** 自述、行注释和随记中的句子照录；双引号正文也以原拼法交还归档。 */
@@ -92,6 +101,8 @@
     if (condition) return "把「" + condition[3] + "」记作「" + condition[1] + "」" + (condition[2] === "为零" ? "等于" : "不低于") + "零。";
     const comparison = compareFlag.exec(line);
     if (comparison) return "把「" + comparison[4] + "」记作「" + comparison[1] + "」 " + (comparison[3] === "相同" ? "等于" : "不等于") + " 「" + comparison[2] + "」。";
+    const equals = flagValue.exec(line);
+    if (equals) return "把「" + equals[4] + "」记作 " + equals[1] + " " + equals[2] + " " + equals[3] + "。";
     const both = bothFlags.exec(line);
     if (both) return "把「" + both[3] + "」记作「" + both[1] + "」 并且 「" + both[2] + "」。";
     const total = sum.exec(line);
@@ -100,6 +111,8 @@
     if (diff) return "把「" + diff[3] + "」记作 " + diff[1] + " 减去 " + diff[2] + "。";
     const update = addTo.exec(line);
     if (update) return "把「" + update[2] + "」记作「" + update[2] + "」 加上 「" + update[1] + "」。";
+    const draw = drawNumber.exec(line);
+    if (draw) return "把「" + draw[2] + "」记作从零起抽一个小于「" + draw[1] + "」的数。";
     const kept = subtractKept.exec(line);
     if (kept) return "把「" + kept[4] + "」记作「" + kept[1] + "」的低" + kept[2] + "位 减去 「" + kept[1] + "」的低" + kept[3] + "位。";
     const receipt = byteReceipt.exec(line);
@@ -114,7 +127,7 @@
 
   /** 可读拼法到基本算式的坐标对应，只在确实出现这种拼法时分配。 */
   function prepare(source, limit, problemAt, cells = new Map(), definitions = new Map()) {
-    const numberPhrases = /两边同为一的位留下|所得的位值记作|所得的差记作|差值记作|」加到「|输入口读到的数|回执从低位起依次填入|置一，否则清零|否则记为零|其余情况清零|」的和。|」(?:加上|减去|乘以|除以|不超过|不低于|不等于|大于|小于|等于|模)/u;
+    const numberPhrases = /两边同为一的位留下|所得的位值记作|所得的差记作|差值记作|」加到「|把抽中的数记为|输入口读到的数|回执从低位起依次填入|置一，否则清零|否则记为零|其余情况清零|」的和。|」(?:加上|减去|乘以|除以|不超过|不低于|不等于|大于|小于|等于|模)/u;
     if (!boundaries.test(source) && !numberPhrases.test(source) && !/[」0-9零一二三四五六七八九十两][\p{Script=Han}]/u.test(source) && !definitions.size) return null;
     const chunks = [], offsets = [], protectedRanges = [], groups = [];
     let plain = 0, cursor = 0, lineStart = true;
@@ -230,7 +243,7 @@
         const port = at(report,source,cursor);
         if (port) { put(port[0].length," 记在「" + (outputPorts.get(port[1]) ?? port[1]) + "」那一栏"); continue; }
       }
-      if (ch === "从") {
+      if (ch === "从" || ch === "随") {
         const sample = at(randomBelow,source,cursor);
         if (sample) { put(sample[0].length," 灰度(" + (definitions.get(sample[1]) ?? sample[1]) + ") "); continue; }
       }
@@ -256,7 +269,8 @@
         const residue = at(remainder, source, cursor);
         if (residue) {
           const dividend = definitions.get(residue[1]) ?? residue[1];
-          put(residue[0].length, " ( " + dividend + " % " + valueOf(residue[2]) + " ) ");
+          const divisor = residue[2].startsWith("「") ? residue[2].slice(1, -1) : valueOf(residue[2]);
+          put(residue[0].length, " ( " + dividend + " % " + (definitions.get(divisor) ?? divisor) + " ) ");
           continue;
         }
         const fact = at(evidence, source, cursor);
@@ -305,6 +319,16 @@
           put(pair[0].length, " (" + terms.join(" + ") + ") ");
           continue;
         }
+        const kept = at(keptBits, source, cursor);
+        if (kept) {
+          const low = bitOf(kept[2]);
+          const high = bitOf(kept[3]);
+          if (high < low) problemAt("LexicalEvidenceError", "请从低位开始，写到较高的位号。", cursor);
+          const from = 1n << BigInt(low);
+          const through = 1n << BigInt(high + 1);
+          put(kept[0].length, " ( " + kept[1] + " % " + through + " - " + kept[1] + " % " + from + " ) ");
+          continue;
+        }
         const bits = at(part, source, cursor);
         if (bits) {
           const weight = String(1n << BigInt(bitOf(bits[3])));
@@ -350,5 +374,5 @@
     offsets.push(source.length);
     return {text:chunks.join(""), offset:index => offsets[index], protectedRanges};
   }
-  globalThis.FeilongReading = {prepare, articleTitle};
+  globalThis.FeilongReading = {prepare, articleTitle, isLedgerDeclaration};
 })();

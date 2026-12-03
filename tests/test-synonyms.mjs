@@ -86,7 +86,8 @@ test("文章换词保留办理动作、算式宾语和先后关系，仍逐项�
   const baseline = compiler.compile(source).program;
   for (const seed of [1,42,9182]) {
     const copy = FeilongWords.rewrite(source,seed,vocabulary);
-    assert.match(copy,/先按顺序办完十一项手续。依次要/u);
+    assert.match(copy,/本部门交件前要过十一道关/u);
+    assert.equal([...copy.matchAll(/按清单交接，办理「/gu)].length, 4);
     assert.doesNotMatch(copy,/相除以|与之相等|先[把将]「得分」送到|[+*/%]|依次要[^。]*探测器/u);
     assert.deepEqual(execute(compiler.compile(copy).program),execute(baseline));
   }
