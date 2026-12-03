@@ -19,6 +19,7 @@ export const articleValueMark = "的值是";
 export const articleBooleanMark = "取真或假";
 export const articleCallbackField = /^(.*回调)接收(.+)$/u;
 export const articleListField = "是一个列表";
+export const articleReturnNotice = "按下文生成并返回提示";
 export const articleMethodAccess = new Map([
   ["对外开放", "public"], ["仅供本类型调用", "private"], ["仅供本程序集调用", "internal"],
   ["对本类型和派生类开放", "protected"], ["由类型统一提供", "static"],
@@ -106,7 +107,7 @@ function shape(text) {
   if (types.test(typeHeading(signature)))
     return [signature.includes("是嵌在上文类型里的") ? "内层构件" : "构件", true];
   if (documented.test(signature)) return ["属性", false];
-  if (signature.includes(articleValueMark) || signature.endsWith(articleBooleanMark))
+  if (split(clauses[0], articleValueMark).length > 1 || signature.endsWith(articleBooleanMark))
     return ["属性", !clauses.slice(1).some(part => starts(part.text, ["读取时给出", "内容依次为", "成立条件是", "当", ...deviceSamplingPrologues]))];
   if (property.test(signature)) return ["属性", !clauses.some(part => part.text.startsWith("返回"))];
   if (/^用.+来保存/u.test(text)) return ["字段", false];
@@ -131,7 +132,10 @@ function shape(text) {
   }
   if (text.startsWith("若碰到") && text.includes("把它叫作")) return ["异常", true];
   if (text.startsWith("若抛出异常，记作")) return ["异常", true];
-  if (starts(text, ["若", "如果"])) return ["条件", /，(?:按以下步骤处理|才运行这段循环)$/u.test(text)];
+  if (starts(text, ["若", "如果"])) {
+    const opens = text.endsWith("，就" + articleReturnNotice) || /，(?:按以下步骤处理|只做下一步|才运行这段循环)$/u.test(text);
+    return ["条件", opens];
+  }
   if (text === "先执行一轮") return ["先行循环", true];
   if (starts(text, ["只要", "循环用", "逐项处理", "先执行一轮", "先执行一次"])) {
     if (text.endsWith("，就再执行一轮")) return ["轮后条件", false];
@@ -139,7 +143,7 @@ function shape(text) {
   }
   if (text.startsWith(selectorOpening) || (text.startsWith("根据") && text.endsWith("选择以下分支"))) return ["分支组", true];
   const branch = text.endsWith(caseInstruction) ? text.slice(0, -caseInstruction.length) : text;
-  if (branch.startsWith(patternOpening) || (starts(branch, ["值为", "值符合", "值在", "值不超过"]) && branch.endsWith("时")) || branch === "其他值按以下方式处理")
+  if (branch.startsWith(patternOpening) || (starts(branch, ["值为", "值恰为", "值符合", "值在", "值不超过"]) && branch.endsWith("时")) || branch === "其他值按以下方式处理")
     return ["分支", true];
   if (text === "试着这样做") return ["尝试", true];
   if (text === "无论怎样都这样收尾") return ["收尾", true];
@@ -211,11 +215,63 @@ function successiveWrites(item) {
   return values.map(value => ({ ...value, text: writer + "写下" + value.text, ending: "。" }));
 }
 
+/** 存档中的同类字段逐个读取、立即写回；列出的先后次序就是字节流次序。 */
+function successiveReads(item) {
+  if (!item.text.startsWith("从")) return;
+  const match = /^从([^，]+?)(逐个读出|读出)([^，]+)，(依次存入|存入)/u.exec(item.text);
+  if (!match) return;
+  const [, reader, , valueType] = match;
+  const start = match[0].length;
+  const targets = split(fragment(item.text.slice(start), item.start + start), "、");
+  return targets.map(target => ({
+    ...target, text: "请" + reader + "办理读取" + valueType + "，把所得的值写回" + target.text, ending: "。",
+  }));
+}
+
+const explanationHeading = /^(「[^」]+」)的(取法|做法|判定依据|各段|核对项目)如下$/u;
+const explanationEndings = new Map([
+  ["各段", "最后按顺序接成一段文字"],
+  ["核对项目", "各项都通过，这次核对才通过"],
+]);
+
+/** 命名说明归给随后的完整句子，复句的各小句仍共用这份说明。 */
+function explanations(items, fail) {
+  const rows = [];
+  const spans = [];
+  let definitions = [];
+  for (let index = 0; index < items.length; index++) {
+    const item = items[index];
+    const title = explanationHeading.exec(item.text.split("\n").at(-1));
+    if (!title) {
+      if (definitions.length) {
+        spans.push({ start: item.start, end: item.start + item.text.length, definitions });
+        definitions = [];
+      }
+      rows.push(item);
+      continue;
+    }
+    const [, name, kind] = title;
+    const first = index + 1;
+    const ending = explanationEndings.get(kind);
+    do {
+      index++;
+      if (index === items.length || explanationHeading.test(items[index].text))
+        fail(item, "这项说明缺少最后一句");
+    } while (ending ? items[index].text !== ending : !/^(?:结果取|最后，)/u.test(items[index].text));
+    if (ending && index === first) fail(item, "请在说明中列出内容");
+    const last = items[ending ? index - 1 : index];
+    definitions.push({ name, kind, start: items[first].start, end: last.start + last.text.length + 1 });
+  }
+  if (definitions.length) fail(items.at(-1), "这项说明之后应有实际办理的句子");
+  return { rows, spans };
+}
+
 /** 顶格源码的层级仅取决于句法，不读取行首空格、制表符或数字标签。 */
 export function articleRows(items, fail) {
   const results = [];
   const scopes = [];
-  for (const source of items) {
+  const { rows, spans } = explanations(items, fail);
+  for (const source of rows) {
     const item = stripCaption(source);
     const close = boundaries.get(item.text);
     if (close) {
@@ -238,7 +294,7 @@ export function articleRows(items, fail) {
     if (kind === "否则" && headText === otherwiseInstruction) headText = "否则";
     const level = levelBefore(kind, scopes);
     if (level < scopes.length) scopes.length = level;
-    const writings = !opens && successiveWrites(head);
+    const writings = !opens && (successiveWrites(head) || successiveReads(head));
     if (writings) {
       results.push(...writings.map(write => ({ ...write, indent: level + 1 })));
       continue;
@@ -250,6 +306,6 @@ export function articleRows(items, fail) {
       results.push(...children);
     }
   }
-  return results;
+  return { rows: results, spans };
 }
 

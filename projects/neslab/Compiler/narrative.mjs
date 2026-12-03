@@ -1,9 +1,9 @@
 // 设备文章由声明、复句和收束句标定范围，篇首的交接和写入约定在每次实际操作处生效。
 import { armor } from "./forms.mjs";
-import { makeExpressionPolicy, parseExpression, requireNarrativeWrite } from "./expressions.mjs";
+import { makeExpressionPolicy, parseArticleDefinition, parseExpression, requireNarrativeWrite } from "./expressions.mjs";
 import { after, commaList, fragment, ProseReader, scanTop, slots, split } from "./managed-prose.mjs";
 import { articleBooleanMark, articleMethodAccess, articleRows, articleType, articleValueMark, methodPermission } from "./article.mjs";
-import { articleCallbackField, articleListField } from "./article.mjs";
+import { articleCallbackField, articleListField, articleReturnNotice } from "./article.mjs";
 import { bindingValueOpening, calculationOpening, patternOpening, selectorOpening } from "./article-expressions.mjs";
 import { deviceSamplingPrologues, returnDecisionOpening } from "./article-expressions.mjs";
 import { proceduralCallbackOpening } from "./article-callback.mjs";
@@ -109,6 +109,28 @@ function wording(prefix, value, suffix = "") {
   return { text: prefix + value.text + suffix, start: value.start - prefix.length };
 }
 
+// 平台注记沿用托管后端的实际属性，原稿直接说明对线程、内存布局或内联的要求。
+const platformAttributes = new Map([
+  ["每个线程各存一份", "注解每个线程独立保存"],
+  ["入口线程采用单线程单元模式", "注解单线程单元入口"],
+  ["建议运行时优先内联", "注解方法实现说明注解参数方法实现选项的优先内联"],
+  ["禁止运行时内联", "注解方法实现说明注解参数方法实现选项的禁止内联"],
+  ["字段在内存中依声明顺序排列", "注解结构布局说明注解参数结构布局方式的依声明顺序布局"],
+  ["按原生布尔编码封送返回值", "返回值、注解指定平台封送格式注解参数原生数据类型的布尔编码"],
+]);
+
+/** 把声明中的平台约定送给原有的属性读取器，库名仍取自本句的原文条目。 */
+function annotationClause(clause) {
+  const attribute = platformAttributes.get(clause.text);
+  if (attribute) return { ...clause, text: "遵照注明" + attribute };
+  const library = /^从原文「([^」]+)」指定的动态链接库(按原入口名)?载入$/u.exec(clause.text);
+  if (library) {
+    const exact = library[2] ? "、指定名为按原符号拼写取真" : "";
+    return { ...clause, text: "遵照注明注解动态链接库入口注解参数取原文「" + library[1] + "」" + exact };
+  }
+  return clause;
+}
+
 /** 读到具体动作或结果以后，余下标点均属于该表达式。 */
 function expressionTail(item, clauses, starts) {
   const index = clauses.findIndex(clause => starts.some(word => clause.text.startsWith(word)));
@@ -124,6 +146,7 @@ class NarrativeReader extends ProseReader {
     super(text, locate, originLine, originColumn);
     this.policy = policy;
     this.observeExpression = observeExpression;
+    this.formulaSpans = [];
   }
 
   /** 指出叙述原稿的行列，供构建入口显示位置。 */
@@ -154,7 +177,7 @@ class NarrativeReader extends ProseReader {
         this.fail(write, "ExtrapolationPanic：请写明本次执行时间和当前作用域");
       this.policy = makeExpressionPolicy([...procedures, "预演"], ["此处有效", "限于当前范围"], this.point(names.start));
       if (asArticle) {
-        this.sentences = articleRows(this.sentences.slice(this.cursor), (part, reason) => this.fail(part, reason));
+        this.prepareArticle(this.sentences.slice(this.cursor));
         this.cursor = 0;
       }
       return this.members(title, "模块", [], this.rows(), []);
@@ -171,22 +194,45 @@ class NarrativeReader extends ProseReader {
     return this.members(title, "模块", [], this.rows(), []);
   }
 
+  /** 整理篇章层级及紧挨着各句的取值说明。 */
+  prepareArticle(items) {
+    const { rows, spans } = articleRows(items, (part, reason) => this.fail(part, reason));
+    this.sentences = rows;
+    this.formulaSpans = spans;
+  }
+
+  /** 在实际使用处展开命名说明，不改变动作、条件或分支的求值位置。 */
+  formulasAt(start, options) {
+    const span = this.formulaSpans.find(item => item.start <= start && start <= item.end);
+    if (!span) return;
+    if (span.formulas) return span.formulas;
+    const formulas = new Map();
+    for (const { name, kind, start, end } of span.definitions) {
+      const body = this.text.slice(start, end);
+      const origin = this.point(start);
+      formulas.set(name, parseArticleDefinition(body, { ...options, ...origin, formulas }, kind));
+    }
+    span.formulas = formulas;
+    return formulas;
+  }
+
   /** 将叙述里的表达式和回调交给各自读取器，始终沿用本篇约定及原文位置。 */
   expression(part) {
     const { line, column } = this.point(part.start);
-    const tree = parseExpression(part.text, {
-      line,
-      column,
+    const options = {
+      line, column,
       policy: this.policy,
       locate: (node, nodeColumn, nodeLine) => this.locate(node, nodeLine ?? line, nodeColumn),
       parseBody: (text, origin) => {
         const body = new NarrativeReader(text, this.locate, origin.line, origin.column, this.policy, this.observeExpression);
         body.depth = this.depth;
-        if (origin.article) body.sentences = articleRows(body.sentences, (bad, reason) => body.fail(bad, reason));
+        if (origin.article) body.prepareArticle(body.sentences);
         const steps = body.rows(-1, !origin.article && !text.startsWith("\n"));
         return body.term({ start: 0 }, "顺序", ...steps);
       },
-    });
+    };
+    const formulas = this.formulasAt(part.start, options);
+    const tree = parseExpression(part.text, { ...options, formulas });
     this.observeExpression?.(part, tree, { line, column });
     return tree;
   }
@@ -266,12 +312,13 @@ class NarrativeReader extends ProseReader {
     if (item.text.startsWith("交出") && item.text.endsWith("并结束")) {
       return this.returnValue(item, tail(after(item, "交出"), "并结束"), []);
     }
-    const [head, ...clauses] = split(item, "，");
+    const [head, ...clauses] = split(item, "，").map(annotationClause);
     if (head.text.startsWith("报出") && clauses[0]?.text.startsWith("提示为")) {
       const message = after(clauses[0], "提示为");
       const type = after(head, "报出");
       return this.throwValue(item, wording("用材料 ", message, " 做成 " + type.text), []);
     }
+    if (head.text.startsWith("抛出一个")) return this.throwValue(item, wording("创建", after(head, "抛出一个")), clauses);
     const event = this.eventSubject(head);
     if (event) {
       const [statement, procedure] = partition(item, "，忽略两个事件参数，");
@@ -343,6 +390,19 @@ class NarrativeReader extends ProseReader {
       return this.naturalBinding(item, fragment("var", head.start), after(head, "在本段使用资源"),
         [wording("初始值为", initial), ...extra], "borrow");
     }
+    if (head.text.startsWith("在本段用")) {
+      const [argumentsUsed, type] = partition(after(head, "在本段用"), "创建");
+      if (type) {
+        const [name, lifetime, ...extra] = clauses;
+        if (lifetime?.text !== "本段结束时关闭它") this.fail(lifetime, "请写明本段负责关闭资源");
+        const creation = wording("初始值为用材料", argumentsUsed, "做成" + type.text);
+        return this.naturalBinding(item, fragment("var", head.start), this.clause(name, "记作"), [creation, ...extra], "borrow");
+      }
+    }
+    if (head.text.startsWith("定义一个")) {
+      const [type, name] = partition(after(head, "定义一个"), "常量");
+      if (name) return this.naturalBinding(item, type, name, clauses, "rememberFixed");
+    }
     if (head.text.startsWith("用")) {
       for (const [word, method] of [["来保存", "stored"], ["来记录", "remember"], ["来记为常量", "rememberFixed"], ["来持有资源", "borrow"]]) {
         const [type, names] = partition(after(head, "用"), word);
@@ -358,8 +418,11 @@ class NarrativeReader extends ProseReader {
       return this.naturalAction(item, tail(after(head, "创建"), "实例时"), clauses, "构造");
     if (head.text.startsWith("初始化") && head.text.endsWith("类型时"))
       return this.naturalAction(item, tail(after(head, "初始化"), "类型时"), clauses, "构造");
-    if (head.text.startsWith("在当前步骤中定义"))
-      return this.naturalAction(item, after(head, "在当前步骤中定义"), clauses, "局部业务");
+    if (head.text.startsWith("在当前步骤中定义")) {
+      const name = after(head, "在当前步骤中定义");
+      const subject = name.text.startsWith("「") && name.text.endsWith("」操作") ? tail(name, "操作") : name;
+      return this.naturalAction(item, subject, clauses, "局部业务");
+    }
     const access = ["可以从外部调用", "仅供本类型调用", "仅供本类型及其派生类调用", "仅限程序集内使用", "属于类型本身"];
     const permission = access.find(word => head.text.endsWith(word) && head.text.length > word.length);
     if (permission) {
@@ -476,13 +539,14 @@ class NarrativeReader extends ProseReader {
   naturalBinding(item, type, names, clauses, method) {
     type = { ...type, text: articleType(type.text) };
     let initial;
-    const initialLead = ["初始值为", "初始值", "初值", "起初是", "起初"].find(prefix => clauses[0]?.text.startsWith(prefix));
+    const initialLead = ["初始值为", "初始值", "初值", "起初是", "起初", "创建时处于"].find(prefix => clauses[0]?.text.startsWith(prefix));
     if (initialLead) {
       const first = after(clauses[0], initialLead);
       const next = clauses.findIndex((clause, index) => index > 0 &&
         (qualifiers.has(clause.text) || clause.text.startsWith("遵照")));
       const end = next >= 0 ? item.text.lastIndexOf("，", clauses[next].start - item.start) : item.text.length;
       initial = clauses.length === 1 ? first : fragment(item.text.slice(first.start - item.start, end), first.start);
+      if (initialLead === "创建时处于") initial = wording("创建时传入", initial);
       clauses = next >= 0 ? clauses.slice(next) : [];
     }
     let additional = this.sentences[this.cursor];
@@ -558,7 +622,7 @@ class NarrativeReader extends ProseReader {
         details.push(wording("交出去的是", { ...type, text: articleType(type.text) }));
       } else if (!["具体步骤如下", "按以下步骤处理"].includes(clause.text)) {
         const phrase = [...translations.keys()].find(word => clause.text.startsWith(word));
-        details.push(phrase ? wording(translations.get(phrase), after(clause, phrase)) : clause);
+        details.push(phrase ? wording(translations.get(phrase), after(clause, phrase)) : annotationClause(clause));
       }
     }
     const firstStep = this.sentences[this.cursor];
@@ -580,7 +644,8 @@ class NarrativeReader extends ProseReader {
 
   /** 识别只用名字起头的声明、跳转和表达式动作。 */
   untitledEntry(item) {
-    if (item.text.startsWith(calculationOpening)) return this.execute(item, item, []);
+    if (item.text.startsWith(calculationOpening) || item.text.startsWith("按条件设置")) return this.execute(item, item, []);
+    if (item.text.startsWith("执行「")) return this.execute(item, after(item, "执行"), []);
     if (item.text.startsWith("若已注册") && item.text.includes("，就调用它并传入")) return this.execute(item, item, []);
     if (item.text.startsWith("只有")) {
       if (item.text.endsWith("加一") && partition(item, "时，才将")[1]) return this.incrementCondition(item);
@@ -904,7 +969,7 @@ class NarrativeReader extends ProseReader {
     const [result, annotation, ...extra] = split(item, "，");
     this.require(item, extra, "。");
     const expression = this.expression(this.clause(result, "一读就得到"));
-    const agreement = this.expression(this.clause(annotation, "遵照"));
+    const agreement = this.expression(this.clause(annotationClause(annotation), "遵照"));
     const body = this.form(result, "单式正文", [expression], ["=>", null]);
     accessors.push(this.form(item, "读取属性", [agreement, body], [null, "get", null, ";"]));
   }
@@ -912,7 +977,7 @@ class NarrativeReader extends ProseReader {
   /** 行内只做一个动作，冒号后按接下来的段落执行。 */
   consequence(item, part) {
     if (part.text === "") return this.paragraph(item);
-    if ([next, "只执行下一步", "继续判断", "才运行这段循环"].includes(part.text)) return this.paragraph(item, next);
+    if ([next, "只执行下一步", "继续判断", "才运行这段循环", articleReturnNotice].includes(part.text)) return this.paragraph(item, next);
     return this.read({ ...part, indent: this.indent(item), ending: item.ending });
   }
 
@@ -1102,6 +1167,8 @@ class NarrativeReader extends ProseReader {
   /** 一条分支可以接受列出的任何一个值，也可以由组合条件选中。 */
   routeLabels(branch) {
     if (branch.text.startsWith(patternOpening)) return [this.routeLabel(wording("合乎", branch))];
+    if (branch.text.startsWith("值恰为") && branch.text.endsWith("时"))
+      return [this.routeLabel(wording("合乎", tail(after(branch, "值"), "时")))];
     if (branch.text.startsWith("值为") && branch.text.endsWith("时")) {
       const values = split(tail(after(branch, "值为"), "时"), "、");
       return values.map(value => this.routeLabel(wording("遇到", value)));

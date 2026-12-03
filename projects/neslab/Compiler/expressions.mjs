@@ -47,6 +47,7 @@ const constants = new Map([
   ["返回值", "注解目标"], ["有值", "属性条件组"],
 ]);
 const constantNames = new Map([...constants].map(([name, id]) => [id, name]));
+const eventStates = new Map([["未触发状态", "不成立"], ["已触发状态", "成立"]]);
 constants.set("其余情况", "默认模式");
 
 const binary = new Map([
@@ -61,6 +62,9 @@ const binary = new Map([
   ["有值时取", ["有值时访问", ACCESS]], ["到", ["区段_3", 10]],
 ]);
 const binaryNames = new Map([...binary].map(([word, [id, power]]) => [id, [word, power]]));
+const narrativeComparisons = new Map([
+  ["不小于", binary.get("至少")], ["不超过", binary.get("至多")],
+]);
 const writes = new Map([
   ["取", "不是"], ["加上", "累加"], ["减去", "递减写回"], ["按位并入", "位或写回"],
   ["按位保留", "位与写回"], ["按位异或", "异或写回"], ["左移", "左移写回"], ["右移", "右移写回"],
@@ -143,6 +147,7 @@ const intervalBounds = new Map([
   ["之间只含终点", ["关系模式_4", "关系模式_2"]], ["之间不含两端", ["关系模式_4", "关系模式_3"]],
 ]);
 const proseArithmetic = new Map([
+  ...narrativeComparisons,
   ["加上", ["相加", 11]], ["减去", ["相减", 11]], ["乘以", ["相乘", 12]], ["除以", ["相除", 12]],
 ]);
 const proseOperators = new Map([...proseArithmetic].map(([word, [id]]) => [id, word]));
@@ -154,6 +159,8 @@ const numeralTypeNames = new Map([...numeralTypes].map(([word, suffix])=>[suffix
 const inferredRanks = new Map([["二维数组",2],["三维数组",3]]);
 const callbackFinish = "\n" + articleCallbackClosing;
 const formulaRoles = new Map([
+  ["不是", "赋给字段的新值"], ["等同于", "两项是否相等"], ["不等于", "两项是否不同"],
+  ["取后递增", "递增前的值"], ["取后递减", "递减前的值"], ["平台注解参数", "平台约定的参数"],
   ["相加", "合计值"], ["相减", "两值之差"], ["相乘", "乘积"], ["相除", "整除所得的商"], ["取余", "整除后的余数"],
   ["左移", "左移后的值"], ["右移", "右移所得的编号"], ["位与", "掩码保留的位"], ["位或", "合并后的各位"],
   ["转型", "换算后的数值"], ["取格", "从表中取得的值"], ["按条件取值", "按状态选出的值"],
@@ -296,6 +303,17 @@ for (const base of [...listNames.keys(), "选择值", "数组类型"]) {
 const separators = new Set(["（", "）", "〈", "〉", "、", "+", "-", "×", "÷", ".", "【", "】", "「", "」", '"']);
 const tokenPattern = /\s+|"(?:\\.|[^"\\\n\r])*"|“[^”\r\n]*”|【[^】\r\n]*】|《[^》\r\n]*》|[()（）〈〉、,，。+\-×÷.]|@?[\p{L}_][\p{L}\p{N}\p{M}_]*/uy;
 const alternatePunctuation = new Map([["(", "（"], [")", "）"], [",", "、"], ["，", "、"]]);
+// 原稿沿用简短的库名。真实限定名仍保留在语法树里供后端解析。
+const platformPaths = new Map([
+  ["系统运行时互操作服务", ["System", "Runtime", "InteropServices"]],
+  ["系统运行时编译服务", ["System", "Runtime", "CompilerServices"]],
+  ["系统二维绘图库", ["System", "Drawing", "Drawing2D"]],
+  ["系统图像处理库", ["System", "Drawing", "Imaging"]],
+  ["系统密码算法库", ["System", "Security", "Cryptography"]],
+  ["系统文本的对象记法", ["System", "Text", "Json"]],
+  ["系统内存视图工具", ["System", "Runtime", "InteropServices", "MemoryMarshal"]],
+  ["肥龙处理器运算单元", ["global::NesLab", "Feilong", "CpuAlu"]],
+]);
 const reserved = new Set([
   ...primitiveNames.keys(), ...constants.keys(), ...binary.keys(), ...writes.keys(), ...mutations.keys(),
   ...literals.keys(), ...listStyles.keys(), "名称", "令", "调用", "构造", "按声明构造", "交由本类构造",
@@ -304,6 +322,12 @@ const reserved = new Set([
   "非空并", "逐行文字", "将", "写入",
 ]);
 const narrativeReserved = new Set([
+  ...eventStates.keys(), "占用的字节数", "这一判断不成立",
+  "后", "标题为", "按钮为", "图标为",
+  "新建数组", "元素为", "长度为", "转换所得的",
+  ...platformPaths.keys(), "调用基类的",
+  "所得的值", "存在时调用", "并传入", "取出的", "取得的", "查看的", "按条件设置",
+  "用", "中从偏移", "开始的", "字节连续区", "字节切片", "换成的", "断言", "检验", "说明为", "是否为", "拉低",
   ...approvedActions.keys(), ...numberValues.keys(), ...lowBitMasks.keys(), ...bitTests.keys(), ...bitPhrases.keys(),
   ...joinedBitOps.keys(), ...updateValues.keys(), ...commonBitTests.keys(), ...intervalBounds.keys(), ...proseArithmetic.keys(), ...numeralTypes.keys(),
   ...inferredRanks.keys(),
@@ -603,7 +627,8 @@ function articleFormulas() {
       const target = node[0] === "先灰度再放量" ? node[2] : node[1];
       const sourceName = target?.[0] === "成员" ? target[2] : target;
       const subject = typeof sourceName === "string" ? formatNesIdentifier(sourceName.slice(1), { narrative: true, article: true }) : "";
-      const role = formulaRoles.get(node[0]) ?? formulaRoles.get(node[0].replace(/_\d+$/u,"")) ?? "这里用的中间量";
+      const operation = node[0].replace(/_\d+$/u, "");
+      const role = formulaRoles.get(node[0]) ?? formulaRoles.get(operation) ?? operation + "的结果";
       const low = node[0] === "位与" && node[2][0] === "数" ? lowBitNames.get(node[2][1]) : undefined;
       const topic = /[\p{Script=Han}]/u.test(subject) && !/[A-Za-z]/u.test(subject) ? subject : "";
       const readName = node[0] === "先灰度再放量" ? /^(?:取出|读取|取得|查找|计算|合成)(.+)$/u.exec(topic)?.[1] : null;
@@ -612,7 +637,9 @@ function articleFormulas() {
       let phrase = base;
       const other = typeof node[2] === "string" ? formatNesIdentifier(node[2].slice(1), { narrative:true, article:true }) : "";
       if (entries.some(entry => entry.label === `「${phrase}」`) && other && /^[\p{Script=Han}\d]+$/u.test(other)) phrase += "所用的" + other;
-      while (entries.some(entry => entry.label === `「${phrase}」`)) phrase = "另一笔" + phrase;
+      const firstChoice = phrase;
+      let occurrence = 1;
+      while (entries.some(entry => entry.label === `「${phrase}」`)) phrase = "第" + (++occurrence) + "处" + firstChoice;
       const label = `「${phrase}」`;
       defined.set(signature, label);
       entries.push({ role, label, source, grouped });
@@ -778,7 +805,7 @@ function render(node, minimum, options) {
       if (id === "异或写回") return wrap(`将 ${val(2)} 作为掩码翻转 ${target}`, CHOICE);
       if (id === "不是" && args[0][0] === "取格") return wrap(`往 ${target} 填 ${val(2)}`, CHOICE);
       if (id === "不是" && args[2][0] === "数" && args[2][1] === "0") return wrap(joinNarrativeWords("把", target, "清零"), CHOICE);
-      if (id === "不是" && args[2][0] === "不成立") return wrap(joinNarrativeWords("把", target, "清掉"), CHOICE);
+      if (id === "不是" && args[2][0] === "不成立") return wrap(joinNarrativeWords("把", target, "置为假"), CHOICE);
       if (id === "不是" && args[2][0] === "成立") return wrap(joinNarrativeWords("把", target, "置为真"), CHOICE);
       const value = article && id === "不是" && args[2][0] === "先灰度再放量"
         ? render(args[2], CHOICE, {...options, activeCall:args[2]}) : val(2);
@@ -1096,7 +1123,7 @@ function articleSpellings(source, spellings = new Map()) {
 /** 逐词读取一段表达式，登记结点位置并共享当前嵌套深度。 */
 class ExpressionReader {
   /** 将词形、源码物理坐标和委托正文入口绑定到当前表达式。 */
-  constructor(source, { line, column, locate, parseBody, policy, narrative }) {
+  constructor(source, { line, column, locate, parseBody, policy, narrative, formulas = new Map() }) {
     this.tokens = tokenize(source, line, column, narrative);
     this.locate = locate;
     this.parseBody = parseBody;
@@ -1104,7 +1131,7 @@ class ExpressionReader {
     this.narrative = narrative;
     this.cursor = 0;
     this.depth = 0;
-    this.formulas = new Map();
+    this.formulas = formulas;
   }
 
   /** 取得当前位置的词及列号。 */
@@ -1324,6 +1351,67 @@ class ExpressionReader {
     return values;
   }
 
+  /** 执行引号中指定的操作，可传入逐项列出的参数，也可直接取其结果。 */
+  readNamedAction(token, receiver) {
+    const action = this.take();
+    if (!action.word.startsWith("「")) this.fail("请用直角引号写明操作名称", action);
+    const name = action.word.slice(1, -1);
+    const identifier = parseNesIdentifier(name, { narrative: true });
+    if (!identifier || !identifiers.test(identifier)) this.fail("引号里应写明操作名称", action);
+    const method = "$" + identifier;
+    const conditional = token.word === "存在时调用";
+    let target = method;
+    if (conditional) target = this.node(token, "绑定成员", method);
+    else if (receiver) target = this.node(token, "成员", receiver, method);
+    const values = this.accept("并传入") ? this.readArticleItems(true) : [];
+    this.accept("所得的值");
+    const parameters = this.argumentList(token, "实参组", values);
+    const call = this.node(token, "先灰度再放量", this.approval(token), target, parameters);
+    return conditional ? this.node(token, "有值时访问", receiver, call) : call;
+  }
+
+  /** 以动作和对象名称确定取值操作，后续下标读取操作返回的对象。 */
+  readExtractedValue(token, receiver) {
+    const object = this.take();
+    const noun = object.word.startsWith("「") ? object.word.slice(1, -1) : object.word;
+    const verb = token.word === "转换所得的" ? "转换为" : token.word.slice(0, -1);
+    const name = verb + noun;
+    const method = parseNesIdentifier(name, { narrative: true });
+    if (!method || method === name) this.fail("没有登记读取该对象的操作", object);
+    const target = this.node(token, "成员", receiver, "$" + method);
+    return this.node(token, "先灰度再放量", this.approval(token), target, this.node(token, "实参组"));
+  }
+
+  /** 按元素的类型和数量建立一个数组。 */
+  allocateArray(token, type, count) {
+    const dimension = this.node(token, "数组维度", count);
+    return this.node(token, "分配数组", this.node(token, "数组类型", type, dimension));
+  }
+
+  /** 按消息、标题、按钮和图标的顺序调用消息框的显示操作。 */
+  readMessageDisplay(token, receiver) {
+    const values = [this.read()];
+    for (const role of ["标题为", "按钮为", "图标为"]) {
+      this.expect("、");
+      this.expect(role);
+      values.push(this.read());
+    }
+    const target = this.node(token, "成员", receiver, "$Show");
+    return this.node(token, "先灰度再放量", this.approval(token), target, this.argumentList(token, "实参组", values));
+  }
+
+  /** 按起点和字节数取得视图，可取原数组的连续区，也可截取现有视图。 */
+  readByteSpan(token, receiver) {
+    const start = this.read();
+    this.expect("开始的");
+    const length = this.read();
+    const isSlice = this.accept("字节切片");
+    if (!isSlice) this.expect("字节连续区");
+    const target = this.node(token, "成员", receiver, isSlice ? "$Slice" : "$AsSpan");
+    const parameters = this.argumentList(token, "实参组", [start, length]);
+    return this.node(token, "先灰度再放量", this.approval(token), target, parameters);
+  }
+
   /** 先读创建材料与类型，再按原构造式登记属性的初值。 */
   readArticleCreation(token) {
     const proof = this.approval(token);
@@ -1423,13 +1511,27 @@ class ExpressionReader {
   }
 
   /** 每个完整句子给出一项，读回时保留原来的顺序。 */
-  readArticleSentences() {
+  readArticleSentences(namedFields = false) {
     const items = [];
     while (this.peek()) {
-      items.push(this.read());
+      const definition = namedFields && this.peek().startsWith("「") && this.tokens[this.cursor + 1].word === "取";
+      if (definition) {
+        const [name, value] = this.readArticleNamedValue();
+        this.formulas.set(name.word, value);
+      } else {
+        items.push(this.read());
+      }
       this.expect("。");
     }
     return items;
+  }
+
+  /** 按正文顺序核对全部条件，保留提前停止及布尔结合顺序。 */
+  readArticleChecks(token = this.here()) {
+    const [first, second, ...checks] = this.readArticleSentences();
+    if (second === undefined) this.fail("请至少列出两项核对内容", token);
+    const pair = this.node(token, "同时成立", first, second);
+    return checks.reduce((left, right) => this.node(token, "同时成立", left, right), pair);
   }
 
   /** 在原值给出的语境中依次匹配各项。 */
@@ -1594,7 +1696,8 @@ class ExpressionReader {
       return this.finishAssignment(token, "不是", target, this.node(action, "并非", target));
     if (action.word === "视为") return this.node(token, "转型", this.read(ACCESS), target);
     if (action.word === "清零") return this.finishAssignment(token, "不是", target, this.node(action, "数", "0"));
-    if (action.word === "置为假" || action.word === "清掉") return this.finishAssignment(token, "不是", target, this.node(action, "不成立"));
+    if (["置为假", "清掉", "拉低"].includes(action.word))
+      return this.finishAssignment(token, "不是", target, this.node(action, "不成立"));
     if (action.word === "置为真") return this.finishAssignment(token, "不是", target, this.node(action, "成立"));
     if (action.word === "左移" || action.word === "右移") {
       const distance = this.read();
@@ -1641,7 +1744,10 @@ class ExpressionReader {
     this.expect("取");
     const whenTrue = this.read();
     this.expect("、");
-    this.expect("否则取");
+    if (this.accept("否则")) {
+      this.expect("、");
+      if (this.peek() !== "若") this.fail("此处应给出下一项取值条件");
+    } else this.expect("否则取");
     return this.node(token, "按条件取值", condition, whenTrue, this.read());
   }
 
@@ -1656,11 +1762,18 @@ class ExpressionReader {
   /** 从首词确定字面量、单目运算或带角色词的表达式。 */
   prefix(token) {
     const { word } = token;
+    if (this.narrative && word === "调用基类的") return this.readNamedAction(token, this.node(token, "父类"));
+    if (this.narrative && platformPaths.has(word)) {
+      const [root, ...members] = platformPaths.get(word);
+      const scope = root.split("::");
+      const first = scope.length === 1 ? "$" + root : this.node(token, "别名限定", "$" + scope[0], "$" + scope[1]);
+      return members.reduce((owner, member) => this.node(token, "成员", owner, "$" + member), first);
+    }
     if (this.narrative && [calculationOpening, patternOpening, selectorOpening, branchValueOpening, bindingValueOpening].some(opening=>word.startsWith(opening))) {
       return this.articleBlockReader(token).readArticleCalculation();
     }
     if (this.narrative && [textOpening, reportOpening, outputReportOpening].some(opening => word.startsWith(opening))) {
-      return this.node(token, "插值文字", ...this.articleBlockReader(token).readArticleSentences());
+      return this.node(token, "插值文字", ...this.articleBlockReader(token).readArticleSentences(true));
     }
     if (this.narrative && [decisionOpening, initialDecisionOpening, returnDecisionOpening].some(opening=>word.startsWith(opening))) {
       return this.articleBlockReader(token).readArticleDecision(token);
@@ -1681,11 +1794,11 @@ class ExpressionReader {
       return this.finishAssignment(token, "不是", target, value);
     }
     if (this.narrative && [conjunctionOpening, shortCircuitOpening, conditionsOpening].some(opening=>word.startsWith(opening))) {
-      const [first, second, ...checks] = this.articleBlockReader(token).readArticleSentences();
-      if (second === undefined) this.fail("请至少列出两项核对内容", token);
-      return checks.reduce((left, right)=>this.node(token, "同时成立", left, right), this.node(token, "同时成立", first, second));
+      return this.articleBlockReader(token).readArticleChecks(token);
     }
     if (this.narrative && this.formulas.has(word)) return this.formulas.get(word);
+    if (this.narrative && word === "执行" && this.formulas.has(this.peek()))
+      return this.formulas.get(this.take().word);
     if (this.narrative && pointerEventTriggers.has(word)) {
       const control = this.read(ACCESS);
       this.expect("时");
@@ -1709,6 +1822,32 @@ class ExpressionReader {
       if (identifier && identifier !== spelling) return "$" + identifier;
     }
     if (this.narrative && ["请", "请办理", "执行操作", "进行一次"].includes(word)) return this.readArticleCall(token);
+    if (this.narrative && word === "调用" && this.peek().startsWith("「")) return this.readNamedAction(token);
+    if (this.narrative && word === "按条件设置") {
+      const target = this.read(ACCESS);
+      this.expect("、");
+      if (this.peek() !== "若") this.fail("请写明设置此项的条件和取值");
+      const value = this.read();
+      return this.finishAssignment(token, "不是", target, value);
+    }
+    if (this.narrative && word === "用") {
+      const value = this.read();
+      if (this.accept("显示")) return this.readMessageDisplay(token, value);
+      this.expect("填满");
+      const receiver = this.read(ACCESS);
+      const target = this.node(token, "成员", receiver, "$Fill");
+      const parameters = this.argumentList(token, "实参组", [value]);
+      return this.node(token, "先灰度再放量", this.approval(token), target, parameters);
+    }
+    if (this.narrative && (word === "断言" || word === "检验")) {
+      const condition = this.read();
+      this.expect("、");
+      this.expect("说明为");
+      const description = this.read();
+      const parameters = this.argumentList(token, "实参组", [condition, description]);
+      const target = word === "断言" ? "$Require" : "$Check";
+      return this.node(token, "先灰度再放量", this.approval(token), target, parameters);
+    }
     if (this.narrative && word === "收到事件便") return this.articleEventHandler(token, "$_");
     if (this.narrative && word === "按") {
       const distance = this.read(11);
@@ -1716,8 +1855,8 @@ class ExpressionReader {
       if (direction.word !== "左移" && direction.word !== "右移") this.fail("应说明左移还是右移", direction);
       return this.node(direction, direction.word, this.read(11), distance);
     }
-    if (this.narrative && word === "至少") return this.node(token, "关系模式", this.read(10));
-    if (this.narrative && word === "至多") return this.node(token, "关系模式_2", this.read(10));
+    if (this.narrative && (word === "至少" || word === "不小于")) return this.node(token, "关系模式", this.read(10));
+    if (this.narrative && (word === "至多" || word === "不超过")) return this.node(token, "关系模式_2", this.read(10));
     if (this.narrative && word === "小于") return this.node(token, "关系模式_3", this.read(10));
     if (this.narrative && word === "大于") return this.node(token, "关系模式_4", this.read(10));
     if (this.narrative && word === "每当") {
@@ -1838,6 +1977,14 @@ class ExpressionReader {
     }
     if (this.narrative && word === "核对") {
       const first = this.read();
+      if (this.accept("是否为")) {
+        const expected = this.read();
+        this.expect("、");
+        this.expect("说明为");
+        const description = this.read();
+        const parameters = this.argumentList(token, "实参组", [first, expected, description]);
+        return this.node(token, "先灰度再放量", this.approval(token), "$Match", parameters);
+      }
       this.expect("和");
       const second = this.read();
       const test = this.take();
@@ -1880,9 +2027,15 @@ class ExpressionReader {
     if (this.narrative && word === "留出") {
       const count = this.read();
       this.expect("个");
+      return this.allocateArray(token, this.read(ACCESS), count);
+    }
+    if (this.narrative && word === "新建数组") {
+      this.expect("、");
+      this.expect("元素为");
       const type = this.read(ACCESS);
-      const dimension = this.node(token, "数组维度", count);
-      return this.node(token, "分配数组", this.node(token, "数组类型", type, dimension));
+      this.expect("、");
+      this.expect("长度为");
+      return this.allocateArray(token, type, this.read());
     }
     if (this.narrative && (word === "数组各项依次为" || word === "所列编号")) {
       return this.node(token, "推断数组", this.readStyle(token, listStyles.get("各格初值为")));
@@ -1914,6 +2067,7 @@ class ExpressionReader {
     if (this.narrative && numberValues.has(word)) return this.node(token, "数", numberValues.get(word));
     if (primitiveNames.has(word)) return this.node(token, "型", primitiveNames.get(word));
     if (this.narrative && word === "空回调") return this.node(token, "空引用");
+    if (this.narrative && eventStates.has(word)) return this.node(token, eventStates.get(word));
     if (constants.has(word)) return this.node(token, constants.get(word));
     if (this.narrative && word === "一个空格") return this.node(token, "字符", " ");
     if (literals.has(word)) {
@@ -2031,6 +2185,10 @@ class ExpressionReader {
       const narrative = word === "接下来就这样做";
       const gives = word.startsWith("收到") ? "后给出" : narrative ? "然后给出" : "退回";
       const proceeds = word.startsWith("收到") ? "后这样做" : narrative ? "接着办" : "依次办理";
+      if (word.startsWith("收到") && this.accept("后")) {
+        this.expect("、");
+        return this.node(token, id, params, this.read());
+      }
       if (word === "调用时给出" || this.accept(gives)) return this.node(token, id, params, this.read());
       if (word !== "调用时这样做") this.expect(proceeds);
       return this.node(token, id, params, this.readCallbackCode(token));
@@ -2111,8 +2269,12 @@ class ExpressionReader {
         continue;
       }
       if (this.narrative && (this.accept("为真") || this.accept("为高电平"))) continue;
-      if (this.narrative && (this.accept("为假") || this.accept("为低电平"))) {
+      if (this.narrative && (this.accept("为假") || this.accept("为低电平") || this.accept("这一判断不成立"))) {
         lhs = this.node(token, "并非", lhs);
+        continue;
+      }
+      if (this.narrative && this.accept("占用的字节数")) {
+        lhs = this.node(token, "型别宽度", lhs);
         continue;
       }
       const update = this.narrative && updateValues.get(token.word);
@@ -2148,6 +2310,20 @@ class ExpressionReader {
         const binding = this.node(token, "绑定成员", this.read(ACCESS + 1));
         const access = token.word === "有值便读" ? binding : this.approvedCall(token, this.approval(token), binding);
         lhs = this.node(token, "有值时访问", lhs, access);
+        continue;
+      }
+      if (this.narrative && (token.word === "调用" || token.word === "存在时调用") && this.tokens[this.cursor + 1].word.startsWith("「")) {
+        this.take();
+        lhs = this.readNamedAction(token, lhs);
+        continue;
+      }
+      if (this.narrative && ["取出的", "取得的", "查看的", "转换所得的"].includes(token.word)) {
+        this.take();
+        lhs = this.readExtractedValue(token, lhs);
+        continue;
+      }
+      if (this.narrative && this.accept("中从偏移")) {
+        lhs = this.readByteSpan(token, lhs);
         continue;
       }
       if (this.narrative && minimum <= UNARY && this.accept("按下列各项组成")) {
@@ -2205,7 +2381,7 @@ class ExpressionReader {
         lhs = this.approvedCall(token, proof, target);
         continue;
       }
-      if (this.narrative && minimum <= UNARY && this.accept("换成")) {
+      if (this.narrative && minimum <= UNARY && (this.accept("换成") || this.accept("换成的"))) {
         lhs = this.node(token, "转型", this.read(ACCESS), lhs);
         continue;
       }
@@ -2324,6 +2500,14 @@ class ExpressionReader {
 }
 
 /** 将中文表达式读为托管编译树，同时保留原文位置。 */
-export function parseExpression(source, { line = 1, column = 1, locate, parseBody, policy, narrative = policy !== undefined } = {}) {
-  return new ExpressionReader(source, { line, column, locate, parseBody, policy, narrative }).parse();
+export function parseExpression(source, { line = 1, column = 1, locate, parseBody, policy, narrative = policy !== undefined, formulas } = {}) {
+  return new ExpressionReader(source, { line, column, locate, parseBody, policy, narrative, formulas }).parse();
+}
+
+/** 读取上一段说明，只有后一句实际引用的表达式会进入托管树。 */
+export function parseArticleDefinition(source, options, kind) {
+  const reader = new ExpressionReader(source, { ...options, narrative: true, formulas: new Map(options.formulas) });
+  if (kind === "各段") return reader.node(reader.here(), "插值文字", ...reader.readArticleSentences(true));
+  if (kind === "核对项目") return reader.readArticleChecks();
+  return reader.readArticleCalculation();
 }

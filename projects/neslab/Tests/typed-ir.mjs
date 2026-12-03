@@ -145,3 +145,18 @@ test("把包络重启音量从十五调到十二，只有这次真实写入的�
   assert.notEqual(revised.code,original.code);
   assert.equal(revised.code,original.code.replace("decay = 15;","decay = 12;"));
 });
+
+test("读档字段依原文次序逐个读取写回，调换两个名字也调换最终写入目标", async () => {
+  const front = await createTypedReader(profileSchema());
+  const source = await readFile(new URL("../Sources/Core/Cpu.feilong", import.meta.url), "utf8");
+  const run = text => compileModule(text, front);
+  const restore = "从读入器逐个读出字节，依次存入累加寄存器、X索引寄存器、Y索引寄存器、处理器状态寄存器、栈指针。";
+  const fields = ["累加寄存器", "X索引寄存器", "Y索引寄存器", "处理器状态寄存器", "栈指针"];
+  const singleReads = names => names.map(name => "请读入器办理读取字节，把所得的值写回" + name + "。").join("\n");
+  assert.ok(source.includes(restore));
+  const original = run(source);
+  assert.deepEqual(original, run(source.replace(restore, singleReads(fields))));
+  const changed = run(source.replace(restore, restore.replace("累加寄存器、X索引寄存器", "X索引寄存器、累加寄存器")));
+  assert.notEqual(changed.code, original.code);
+  assert.deepEqual(changed, run(source.replace(restore, singleReads([fields[1], fields[0], ...fields.slice(2)]))));
+});

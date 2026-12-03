@@ -12,6 +12,7 @@ export const chapterDomains = new Map([
   ["南梦宫卡带怎样换页、计时和发声", "硬件_Core_CartridgeNamco"],
   ["卡带的计时器、计数器与中断", "硬件_Core_CartridgeTimers"],
   ["科乐美卡带怎样换页、计时和配置扩展声道", "硬件_Core_CartridgeVrc"],
+  ["科乐美卡带怎样解码地址、换页和控制中断", "硬件_Core_CartridgeVrc"],
   ["处理器怎样取指、运行和响应中断", "硬件_Core_Cpu"],
   ["怎样记录处理器的每一条指令", "硬件_Core_CpuTrace"],
   ["怎样拼出一张可启动的演示卡带", "硬件_Core_DemoRom"],

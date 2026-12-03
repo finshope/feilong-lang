@@ -1612,6 +1612,7 @@ const alternateNames = new Map([
   ["测试Namco中断计数和清除", "Interrupts"],
   ["首个波形样本", "first"],
   ["是否启用电池存档", "battery"],
+  ["启用电池存档", "battery"],
   ["总线访问记录", "Access"],
   ["CLI测试总线", "masked"],
   ["混合图案存储区", "mixedChr"],
@@ -1846,10 +1847,13 @@ export function parseNesIdentifier(token, { narrative } = {}) {
 
 // 同一个底层短名在测试、字库和设备中指代不同事物，原稿按各自职责称呼。
 for (const [name, identifier] of [
+  ["处理控件尺寸变化", "OnSizeChanged"],
+  ["写入低地址区", "fcg"], ["各声道启用状态", "enabled"], ["执行带进位加法", "Add"],
   ["受检卡带", "c"], ["待静音声道编号", "c"], ["当前字符", "c"], ["受检图像处理器", "p"],
   ["最早保留帧号", "oldest"], ["断点状态标签", "breakState"],
   ["目标左上角横坐标", "dx"], ["目标左上角纵坐标", "dy"],
   ["是否为科乐美二型", "vrc2"], ["旭日五乙型音源", "Sunsoft5B"],
+  ["卡带属于科乐美二型", "vrc2"], ["开始串行传输", "Start"], ["停止串行传输", "Stop"],
   ["字形行位图", "bits"], ["映射测试编号", "m"], ["旭日七型测试卡", "f"],
   ["名称表画布", "names"], ["左边缘", "Left"], ["南晶板测试卡", "nj"],
   ["交给本程序处理", "CatchException"],
@@ -1870,4 +1874,5 @@ for (const [name, identifier] of [
   ["执行菜单项绑定的操作", "action"], ["完成的正向帧数", "frames"],
   ["有效地址", "Address"], ["当前寻址方式", "mode"], ["指定声道的静音状态", "IsMuted"],
   ["读后回调", "AfterRead"],
+  ["检查旭日二型板卡", "CheckSunsoft2"],
 ]) alternateNames.set(name, identifier);
