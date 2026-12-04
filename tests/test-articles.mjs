@@ -21,6 +21,20 @@ const river = `《记下第三格的水位》
 从「心跳」开始。
 这一轮到这里就办完了。`;
 
+test("记栏的对照措辞可以打趣，只有而是之后的算式参与求值", async () => {
+  const compiler = await loadCompiler();
+  const original = "在「新预报」一栏记下「明天的预报」。";
+  for (const aside of ["门房今天的心情", "一除以零"]) {
+    const source = river.replace(original, `「新预报」一栏记的不是${aside}，而是「河面」加上三。`);
+    for (const program of [Feilong.compile(source), compiler.compile(source).program]) {
+      const vm = new Feilong.VM(program);
+      vm.begin("初始化", {});
+      while (vm.active) vm.step();
+      assert.deepEqual({...vm.output}, {"旧预报": 5, "新预报": 7});
+    }
+  }
+});
+
 test("篇名照录，算式按引用当时的水位计算，主语在句首时仍要核对写入权限", async () => {
   const compiler = await loadCompiler();
   const paper = FeilongProse.read(river,vocabulary);
