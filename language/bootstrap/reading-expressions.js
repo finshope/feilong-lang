@@ -37,7 +37,7 @@
   const flag = new RegExp("^「(" + name + ")」(为零|非负)时，把「(" + name + ")」置一，否则清零。$","u");
   const compareFlag = /^如果「([^」]+)」与「([^」]+)」(相同|不同)，就把「([^」]+)」记为一，否则记为零。$/u;
   const flagValue = /^如果(「[^」]+」(?:除以[^，]+后的余数)?)(等于|不等于)([^，]+)，就把「([^」]+)」记为一，否则记为零。$/u;
-  const bothFlags = /^只有「([^」]+)」和「([^」]+)」都成立，才把「([^」]+)」置一，其余情况清零。$/u;
+  const bothFlags = /^(?:只有|这里有两个前提，只有)「([^」]+)」和「([^」]+)」(?:都成立|这两个判断同时成立)，才把「([^」]+)」置一，其余情况清零。$/u;
   const sum = /^「([^」]+)」是(「[^」]+」(?:、?「[^」]+」)*和「[^」]+」)的和。$/u;
   const difference = /^(?:用|拿)(「[^」]+」|[0-9]+)减去(「[^」]+」|[0-9]+)，差值记作「([^」]+)」。$/u;
   const addTo = /^把「([^」]+)」加到「([^」]+)」上。$/u;
@@ -161,7 +161,7 @@
       const ch = source[cursor];
       if (ch === "\n" || ch === "\r") { lineStart = true; cursor++; continue; }
       if (ch === " " || ch === "\t") { cursor++; continue; }
-      if (lineStart && "从把回「如只用拿".includes(ch)) {
+      if (lineStart && "从把回「如只用拿这".includes(ch)) {
         const end = noteEnd(source,cursor);
         const line = source.slice(cursor,end).trimEnd();
         const rewritten = numberSentence(line,problemAt,cursor);

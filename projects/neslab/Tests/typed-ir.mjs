@@ -172,4 +172,10 @@ test("举证段换一种说法仍在原分支核验，改动证据会改变生�
   assert.deepEqual(compileModule(source.replace(original, alternate), reader), baseline);
   assert.notEqual(compileModule(source.replace(predicate, predicate.replace("为假", "为真")), reader).code, baseline.code);
   assert.throws(() => compileModule(source.replace("校验交接结果的一致性", "忽略交接差异"), reader), /GateCheckFailedError/u);
+  const readEnd = "更准确地说，我刚才解释的是怎么读取这个属性";
+  const writeEnd = "最后再补充一点，这些步骤只说明怎样写入这个属性";
+  const conventional = source.replace(readEnd, "以上是读取这个属性的办法")
+    .replace(writeEnd, "以上是写入这个属性的办法");
+  assert.equal(compileModule(conventional, reader).code, baseline.code);
+  assert.throws(() => compileModule(source.replace(readEnd, writeEnd), reader), /范围与上文不符/u);
 });

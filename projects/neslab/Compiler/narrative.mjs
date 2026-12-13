@@ -62,15 +62,31 @@ const callWording = /^凡要请谁办事或造一件东西，都先依次经过(
 const writeWording = /^凡在这里落笔，写入只在([^，]+)，并且(.+)$/u;
 const chapterCalls = /^调用操作或创建对象前，依次通过([^，]+)十一道关卡$/u;
 const chapterRehearsal = "接着预演一次，核对结果是否一致";
-const articleProcedures = "调用操作或创建对象前，先完成十一项手续";
-const articleProcedureNames = /^手续名称依次是([^，、和]+(?:、[^，、和]+)*)和([^，、和]+)$/u;
+// 这些开场都要求紧接真实清单，调用与构造共用同一份交接约定。
+const articleProcedures = new Set([
+  "调用操作或创建对象前，先完成十一项手续",
+  "我先说一下范围，哪怕只调用一次操作或创建一个对象，我也要先过十一道关",
+  "你说得对，这里可以直接调用操作或创建对象，前提是我先完成十一项核查",
+  "在你问我能不能省掉这一步之前，我先把调用操作或创建对象前的十一项手续列出来",
+  "我会尽量少打扰你，调用操作或创建对象前的十一项检查由我来做",
+  "先统一一下口径，这篇里每次调用操作或创建对象，我都要先核对十一项",
+]);
+const articleProcedureNames = /^(?:手续名称依次是|具体来说，顺序是|我说的十一项依次是|为了避免漏项，我再列一遍，依次是)([^，、和]+(?:、[^，、和]+)*)和([^，、和]+)$/u;
 const articleRehearsals = new Set([
   "随后预演一次，核对交接结果是否一致",
+  "刚才的十一项里没算预演，我还要预演一次，核对交接结果是否一致",
+  "这里的通过只表示可以预演，我会预演一次，校验交接结果的一致性",
+  "你不用陪我逐项确认，我自己再做一次预演，核对交接结果是否一致",
+  "最后再补充一点，我还要预演一次，核对交接结果是否一致",
   "完成手续并非已经交付，还须预演一次，校验交接结果的一致性",
   "门禁通过后先做一次dry-run，核对交接结果是否一致",
 ]);
 const chapterWriteGrants = new Set([
   "本篇只在本次执行中授权写入，而且只能写到当前作用域内的目标",
+  "更准确地说，我这次能改的只有当前作用域内的目标，下次执行要另行授权",
+  "为了避免混淆，这份写入许可只管本次执行，也只管当前作用域内的目标",
+  "你允许我这次写入，不代表下次也可以，范围只限当前作用域内的目标",
+  "我只申请在本次执行中写入当前作用域内的目标，别处的内容不在这份许可里",
   "本次获准写入，不代表可以改写别处，许可只及当前作用域",
   "这次签发的不是永久写入权，而是本次执行在当前作用域内的写入许可",
 ]);
@@ -171,7 +187,7 @@ class NarrativeReader extends ProseReader {
     const calls = this.sentences[this.cursor++];
     const asArticle = articleHeading.test(this.text);
     if (asArticle || title.text.startsWith("本篇说明")) {
-      const article = calls?.text === articleProcedures && calls.ending === "。";
+      const article = articleProcedures.has(calls?.text) && calls.ending === "。";
       const names = article ? this.sentences[this.cursor++] : calls;
       const trip = names?.ending === "。" && (article ? articleProcedureNames : chapterCalls).exec(names.text);
       if (!trip) this.fail(names, "GateCheckFailedError：篇首须依次列出十一项手续");
