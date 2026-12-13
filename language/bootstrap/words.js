@@ -150,6 +150,10 @@ dry-run 空跑 试运行 预演
   ];
   const rhetoricalRole = new Map(speechRoles.flatMap(group=>group.map(word=>[word,group])));
   const proseGroups = `
+你可能会问 你也许会问 你可能还会问 你接下来可能会问
+一句话总结 简单来说 用一句话概括
+最后再补充一点 最后还有一点 最后我想再强调一下 最后再说一句 最后还有个细节
+更准确地说 严格一点说 更严谨地说
 我说 我想说 让我说一句 ${speechRoles.flat().join(" ")}
 这不是一段普通文本 这并非一段普通文本 这段话并非普通文本
 而是可执行的肥龙编程语言 而是可执行的肥龙语代码 而是可执行的肥龙语 这是可执行的肥龙编程语言 这是可执行的肥龙语 这段话写成了可运行的肥龙语

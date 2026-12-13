@@ -531,7 +531,7 @@ async function checkProse(page, waitFor) {
 
 // 从下拉稿件开始逐步运行，直到真正归档时才显示分段原文。
 async function checkIntroduction(page, waitFor) {
-    const file = "肥龙语自我介绍.feilong";
+    const file = "收件和结案.feilong";
     const draft = (await readFile(new URL("../examples/" + file, import.meta.url), "utf8")).replace(/\r\n/g, "\n");
     const [preface] = draft.split("\n", 1);
     const speech = text => [...text.matchAll(/^(\S+?)：“([^”]+)”[。]?$/gm)]
@@ -582,6 +582,24 @@ async function checkIntroduction(page, waitFor) {
     const updated = (await page.js(`${receipt}.innerText`)).split("\n\n");
     assert.deepEqual(updated.slice(0, -1), [preface, revision, ...paragraphs.slice(1)]);
     assert.match(updated.at(-1), /^初始化运行通过.*仅限本次/);
+}
+
+// 对话实际经过独立线程，点击后只显示选中答复，切换草稿时不沿用上次邀请。
+async function checkReply(page, waitFor) {
+    const group = "document.getElementById('reply-choices')";
+    const text = "document.getElementById('run-receipt').textContent";
+    await selectExample(page, "肥龙语自我介绍.feilong");
+    await waitFor(`!${group}.hidden && ${text}.includes("替你问了2个问题")`);
+    assert.deepEqual(await page.js(`Array.from(${group}.children, node => node.innerText)`), ["愿意", "不用"]);
+    await click(page, "#reply-choices button:last-child");
+    await waitFor(`${group}.hidden && ${text}.includes("不替你回答了")`);
+    await selectExample(page, "菜喵的烤肠.feilong");
+    await waitFor(`!${group}.hidden && ${text}.includes("还剩0枚")`);
+    assert.ok(!await page.js(`${text}.includes("不替你回答了")`));
+    await click(page, "#reply-choices button:first-child");
+    await waitFor(`${group}.hidden && ${text}.includes("先撤回")`);
+    await selectExample(page, "最后再补充一点.feilong");
+    await waitFor(`${group}.hidden && ${text}.includes("又补充了17点")`);
 }
 
 // 从印刷间的收账回执翻到两次试算的案卷，再按原文邀请修正第三张校样。
@@ -754,6 +772,7 @@ async function exercise(page) {
     await checkWordRewrite(page, waitFor);
     await checkProse(page, waitFor);
     await checkIntroduction(page, waitFor);
+    await checkReply(page, waitFor);
     await checkPrintRoom(page, waitFor);
     assert.deepEqual(page.exceptions, []);
     assert.deepEqual(page.requests.filter(url => /^https?:/i.test(url)), []);

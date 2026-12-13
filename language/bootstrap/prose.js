@@ -2,6 +2,7 @@
 if (typeof module === "object" && module.exports) {
   require("./reading-expressions.js");
   require("./case-sentences.js");
+  require("./reply.js");
 }
 (() => {
   "use strict";
@@ -1162,13 +1163,18 @@ if (typeof module === "object" && module.exports) {
     if (!hasCandidate(original)) return null;
     const originalLines = original.split(/\r\n|\r|\n/).map(text => ({text, start:0}));
     const originalPosition = locateLines(original, originalLines);
+    if (originalLines.length > limits.lines) problem("QuotaError", "案卷超过物理行数上限。", {line: 1, column: 1});
+    const reply = FeilongReply.read(originalLines, originalPosition,
+      (detail, offset) => problem("GateCheckFailedError", detail, originalPosition(offset)));
+    if (reply) {
+      return compiledProse(original, reply.records, originalPosition, reply, reply.ranges, reply.terms);
+    }
     const reading = FeilongReading.prepare(original, limits.source,
       (code, detail, offset) => problem(code, detail, originalPosition(offset)));
     const source = reading ? reading.text : original;
     const lines = reading ? source.split(/\r\n|\r|\n/).map(text => ({text, start:0})) : originalLines;
     const {canonical, custom, forms, proseCanonical, headers} = vocabularyFor(lines, vocabulary);
     if (!lines.some(({text}) => usesProse(text, canonical, forms, proseCanonical))) return null;
-    if (lines.length > limits.lines) problem("QuotaError", "案卷超过物理行数上限。", {line: 1, column: 1});
     if (reading) locateLines(source, lines);
     const locate = reading ? pos => originalPosition(reading.offset(pos)) : originalPosition;
     let protectedRanges = [];
@@ -1278,7 +1284,6 @@ if (typeof module === "object" && module.exports) {
       record.words = scan(body, slots, canonical, fail);
       return [record];
     });
-    const {text, offsets} = render(logical, locate);
     if (reading) {
       // 合并同一原句的保护区，排除由展开词产生的空区间和重叠的同义改写位置。
       const mapped = protectedRanges.map(([a,b]) => [reading.offset(a),reading.offset(b)]);
@@ -1299,12 +1304,18 @@ if (typeof module === "object" && module.exports) {
         if (protection === protectedRanges.length || protectedRanges[protection][0] >= term[1]) rewriteTerms.push(term);
       }
     }
+    return compiledProse(original, logical, locate, {selfReport, titles}, protectedRanges, rewriteTerms, originalPosition);
+  }
+
+  /** 对话、普通文章和自述共用逻辑行配额与原稿坐标。 */
+  function compiledProse(original, logical, locate, {selfReport, titles}, protectedRanges, rewriteTerms, position = locate) {
+    const {text, offsets} = render(logical, locate);
     return {
       source:original, text, selfReport, titles, protectedRanges, rewriteTerms,
       /** 将逻辑行中的坐标还原为物理行列。末尾哨兵指向原句界。 */
       point(line, column) {
         const spans = offsets[line - 1];
-        if (!spans) return locate(source.length);
+        if (!spans) return position(original.length);
         return locate(spans[Math.min(column, spans.length) - 1]);
       },
     };

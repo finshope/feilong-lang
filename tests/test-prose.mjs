@@ -160,8 +160,8 @@ test("自述只有真实初始化归档才生成宿主回执，FLBC 重装后须
   assert.throws(() => loadBytecode({...artifact, rows}), {code: "GateCheckFailedError"});
 });
 
-test("自我介绍随算账归档签发，改稿、换词和 FLBC 重装保留实际段落", async () => {
-  const source = await readFile(new URL("../examples/肥龙语自我介绍.feilong", import.meta.url), "utf8");
+test("引语式自述随算账归档签发，改稿、换词和 FLBC 重装保留实际段落", async () => {
+  const source = await readFile(new URL("../examples/收件和结案.feilong", import.meta.url), "utf8");
   const [preface] = source.split(/\r?\n/, 1);
   const speech = text => [...text.matchAll(/^(\S+?)：“([^”]+)”[。]?\r?$/gm)]
     .filter(match => FeilongWords.forms("我说").includes(match[1]));

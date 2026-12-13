@@ -102,7 +102,7 @@ async function buildWorkbench(selfHost) {
   }
   const workerFiles = [
     "language/edge-audit.js", "language/permits.js", "language/bootstrap/reading-expressions.js",
-    "language/bootstrap/case-sentences.js", "language/bootstrap/prose.js", "language/engine.js",
+    "language/bootstrap/case-sentences.js", "language/bootstrap/reply.js", "language/bootstrap/prose.js", "language/engine.js",
     "language/bootstrap/words.js", "language/bootstrap/optimization-cases.js", "language/bootstrap/kernel.js",
     "language/bootstrap/grammar-table.js", "language/bootstrap/compiler.js", "projects/workbench/worker.js"
   ];
@@ -121,7 +121,8 @@ async function buildWorkbench(selfHost) {
     WORKER: scriptText(workerCode.join("\n") + "\n" + compilerBoot),
     RENDER: scriptText(await readText("language/bootstrap/words.js") + "\nFeilongWords.vocabulary=" +
       JSON.stringify(vocabulary) + ";\n" + await readText("language/bootstrap/reading-expressions.js") +
-      "\n" + await readText("language/bootstrap/case-sentences.js") + "\n" + await readText("language/bootstrap/prose.js") +
+      "\n" + await readText("language/bootstrap/case-sentences.js") + "\n" + await readText("language/bootstrap/reply.js") +
+      "\n" + await readText("language/bootstrap/prose.js") +
       "\n" + await readText("projects/workbench/render.js")),
     MONITOR: scriptText(await readText("projects/workbench/monitor.js")),
     APP: scriptText(await readText("projects/workbench/app.js"))

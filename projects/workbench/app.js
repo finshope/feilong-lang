@@ -165,11 +165,27 @@
   // 只显示当前部署实例对当前源文版本签发的初始化回执。
   function showInitializationReceipt() {
     const receipt = !dirty && !faulted ? initializationReceipt : null;
+    const group = el["reply-choices"];
+    group.replaceChildren();
+    group.hidden = !receipt?.choices;
     if (!receipt) {
       write(el["run-receipt"], "");
       return;
     }
-    const paragraphs = [...(receipt.paragraphs ?? []), receipt.summary];
+    const paragraphs = [...(receipt.paragraphs ?? [])];
+    if (receipt.prompt) paragraphs.push(receipt.prompt);
+    if (receipt.answer) paragraphs.push(receipt.answer);
+    paragraphs.push(receipt.summary);
+    for (const label of receipt.choices ?? []) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = label;
+      button.onclick = () => {
+        for (const option of group.children) option.disabled = true;
+        worker.postMessage({type:"answer", label});
+      };
+      group.append(button);
+    }
     if (receipt.preface) paragraphs.unshift(receipt.preface);
     write(el["run-receipt"], paragraphs.join("\n\n"));
   }
@@ -266,6 +282,11 @@
   // 唯一的 Worker 消息入口。异步安全中断优先于任何待确认的单步或画面快照。
   function receive(data) {
     if (data.type === "renewed") return;
+    if (data.type === "answer") {
+      initializationReceipt = data.receipt;
+      showInitializationReceipt();
+      return;
+    }
     if (data.type === "caseReply") {
       casePanel.receive(data);
       return;

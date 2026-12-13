@@ -840,10 +840,44 @@ globalThis.installFeilong = function installFeilong() {
         line: row.line, column: row.column, frame: this.permits.frame, version,
         summary: `初始化运行通过（仅限本次实例，源码指纹 ${version}，第 ${this.permits.frame} 拍）`
       };
+      if (report.results) {
+        const receipt = this.initializationReceipt;
+        receipt.preface = report.preface;
+        receipt.paragraphs = report.paragraphs.map((paragraph, index) => {
+          if (index < report.summaryAt) return paragraph;
+          return this.fillResults(paragraph);
+        });
+        if (report.prompt) {
+          receipt.prompt = this.fillResults(report.prompt);
+          receipt.choices = report.choices.map(choice => choice.label);
+        }
+        return;
+      }
       if (report.paragraphs) {
         this.initializationReceipt.preface = report.preface;
         this.initializationReceipt.paragraphs = report.paragraphs.slice();
       }
+    }
+
+    /** 总结、补充和选中的答复只引用本篇明确交付的数值，其他引号照录。 */
+    fillResults(text) {
+      const columns = this.program.selfReport.results;
+      return text.replace(/「([^」]+)」/gu, (quoted, name) => {
+        if (columns.includes(name)) return this.output[name];
+        return quoted;
+      });
+    }
+
+    /** 宿主选择只对当次未答复的邀请生效。另发一份回执，让工作线程按原机制增量交付。 */
+    answer(label) {
+      const receipt = this.initializationReceipt;
+      if (!receipt?.choices?.includes(label)) {
+        throw diagnostic("HostContractError", "请从本次尚未回答的邀请中选择。", {line:1, column:1});
+      }
+      const choice = this.program.selfReport.choices.find(item => item.label === label);
+      const {choices, ...statement} = receipt;
+      this.initializationReceipt = {...statement, selection:label, answer:this.fillResults(choice.text)};
+      return this.initializationReceipt;
     }
 
     /** 只有已提交的锁存值才取得真正的宿主交付回执。 */

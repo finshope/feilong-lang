@@ -1,6 +1,7 @@
 // 肥龙语命令行编译器。编译源码为本地 FLBC，或用同一虚拟机执行已编译文件。
 import {open, readFile, rename, stat, unlink, writeFile} from "node:fs/promises";
 import path from "node:path";
+import {createInterface} from "node:readline/promises";
 import {randomBytes, randomUUID} from "node:crypto";
 import {spawnSync} from "node:child_process";
 import {loadCompiler, loadBytecode, vocabulary} from "../language/bootstrap/node.mjs";
@@ -66,7 +67,27 @@ async function compile(args, checkOnly = false) {
   console.log(`编译器实审 ${audit.calls} 次调用 · ${audit.gateChecks} 道门禁 · ${audit.dryRuns} 次 dry-run`);
 }
 
-/** 运行时直接加载 FLBC 指令。每拍沿用原虚拟机预算，命令行只提供空输入。 */
+/** 交互终端与管道都按选项原文读取一行。输入结束即保留邀请，不替读者选择。 */
+async function answerInvitation(vm, receipt) {
+  console.error(receipt.prompt);
+  console.error("可选回答 · " + receipt.choices.join(" / "));
+  const input = createInterface({input:process.stdin, output:process.stderr});
+  try {
+    for await (const line of input) {
+      const choice = line.trim();
+      if (!receipt.choices.includes(choice)) {
+        console.error("请回复 " + receipt.choices.join(" 或 "));
+        continue;
+      }
+      console.error(vm.answer(choice).answer);
+      break;
+    }
+  } finally {
+    input.close();
+  }
+}
+
+/** 运行时直接加载 FLBC 指令，普通心跳使用空探针。 */
 async function run(args) {
   if (args.length !== 1 && !(args.length === 3 && args[1] === "--frames")) throw new Error(usage);
   const frames = args.length === 3 ? Number(args[2]) : 0;
@@ -82,6 +103,7 @@ async function run(args) {
   if (receipt) {
     if (receipt.preface) process.stderr.write(receipt.preface + "\n\n");
     for (const paragraph of receipt.paragraphs ?? []) process.stderr.write(paragraph + "\n\n");
+    if (receipt.choices) await answerInvitation(vm, receipt);
   }
   console.log(JSON.stringify(vm.output, null, 2));
   if (receipt) console.error(receipt.summary);

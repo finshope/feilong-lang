@@ -221,6 +221,13 @@ function runFeilongWorker(compiler) {
       return;
     }
     if (checkExpiry()) return;
+    if (type === "answer") {
+      if (!vm.initializationReceipt?.choices) return;
+      const receipt = vm.answer(request.label);
+      lastInitializationReceipt = receipt;
+      postMessage({type:"answer", receipt});
+      return;
+    }
     if (type === "inspectRegisters") {
       const redacted = Boolean(vm.transaction || vm.redacted);
       const pc = vm.active ? vm.pc : lastPc;
