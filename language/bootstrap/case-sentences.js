@@ -14,6 +14,7 @@
     return guardedCall.exec(body) ?? nextProcedure.exec(body) ?? writtenCall.exec(body);
   }
   const declare = /^(?:[^。]+。)*(「[^」]+」(?:(?:、|和)「[^」]+」)*)(?:只在这一笔记数，|只记下当前读数。|只说明(?:本拍|本次|眼下)[^。]+。)「([^」]+)」(?:和|与)「([^」]+)」(?:另行核实|须另举证|还要另查)$/du;
+  const clarify = /^(?:为了避免混淆，|我先把范围说清楚。|还有一点，)?(「[^」]+」(?:(?:、|和)「[^」]+」)*)(?:只能说明|最多能说明|只用来确认)([^。]+)。这(?:并)?(?:不能证明|不代表|不意味着)「([^」]+)」，(?:也不代表|更不能据此推出|也不能证明)「([^」]+)」$/du;
   const assigning = /^把「([^」]+)」(?:设为|记作)(.+?)(，另附三条安全保留)?$/du;
   const subjectChange = /^「([^」]+)」(?:起初是|此时取)(.+?)(，另附三条安全保留)?$/du;
   const counterChange = /^「([^」]+)」\s*(加上|减去)(.+?)(，(?:另附三条安全保留|在这笔记录上附三次安全复查)|。这笔记录另做三次安全复查)?$/du;
@@ -48,6 +49,11 @@
   sentence(`更准确地说，${name}只能说明已查范围内的情况。剩下的部分如果查到同一记号，我就得修正刚才的判断`,
     "证据不足 据 $1 缺项 剩余区间 翻案条件 补查命中");
   sentence(`为了避免把没查到说成没有，我会接着查完${name}剩下的部分，把结果记在${name}里`, "补查余项 $2 依据 $1");
+  sentence(`你说得对，我刚才的判断需要重新核实。我先撤回${name}里的判断`, "定点撤回 $1 的 判断");
+  sentence(`这里我只确认${name}里保留的${name}仍然是${value}`, "复核留存 $1 的 $2 等同于 $3");
+  sentence(`如果${value}，我会先转到${name}，暂时不做其他判断`, "核验 $1 只能证明 $2");
+  sentence("关于这一点，我的回答就到这里", "证据链统一归档");
+  sentence("我先回答到这里，把结果交还给提问的那一方", "复核完毕");
   sentence(`这件事由${name}掌管`, "门禁域 $1");
   sentence(`${value}。这部分工作由${name}负责`, "门禁域 $2");
   sentence(`${value}。这里从${name}讲起`, "门禁 $2");
@@ -340,9 +346,10 @@
     if (itinerary) return gateRecords(itinerary, start, end);
     const guarded = readChecklist(body);
     if (guarded) return gateRecords(guarded, start, end, 2, 1);
-    const boundary = scopes && declare.exec(body);
+    const boundary = scopes && (declare.exec(body) ?? clarify.exec(body));
     if (boundary) {
-      for (const subject of boundary[1].matchAll(/「([^」]+)」/gu)) scopes.set(subject[1], boundary.slice(2));
+      const rejected = boundary.slice(-2);
+      for (const subject of boundary[1].matchAll(/「([^」]+)」/gu)) scopes.set(subject[1], rejected);
       return [];
     }
     const assignment = scopes && (assigning.exec(body) ?? subjectChange.exec(body));

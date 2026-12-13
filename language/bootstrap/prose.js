@@ -20,6 +20,7 @@ if (typeof module === "object" && module.exports) {
   const SELF_REPORT_DECLARATION = "而是可执行的肥龙编程语言";
   const SELF_REPORT_LIMITS = [
     ["这段文本能作为肥龙语运行", "不意味着所有文本都是合法的肥龙语"],
+    ["这段文本能作为肥龙语运行", "不意味着我对其他段落也作出了同样的承诺"],
     ["跑通了", "也只算这一段"],
   ];
   const PROSE_PREFIXES = ["请", "把", "算算", "咱们先做一次"];
@@ -159,7 +160,7 @@ if (typeof module === "object" && module.exports) {
           protectedRanges.push([start,start+text.length]);
           continue;
         }
-        const useList = /^\s*(?:(?:核对清单并预演后，开始|按清单交接，办理|本次交接按清单先灰度再放量，办理)「([^」]+)」|照这张清单办好交接，请「([^」]+)」接手)。\s*$/u.exec(text);
+        const useList = /^\s*(?:(?:核对清单并预演后，开始|按清单交接，办理|本次交接按清单先灰度再放量，办理|我先按清单核实，再办理|我还得按清单复核一次，才能办理)「([^」]+)」|照这张清单办好交接，请「([^」]+)」接手)。\s*$/u.exec(text);
         if (useList) {
           const open = start + text.length - text.trimStart().length;
           const destination = piece(useList[1] ?? useList[2], start + text.indexOf("「") + 1, "name");

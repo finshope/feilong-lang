@@ -26,7 +26,7 @@ globalThis.installFeilong = function installFeilong() {
   function localTarget(program, pc) {
     return approvedEdges.get(program)[pc];
   }
-  const disclaimer = "这并不意味着游戏结束，只是状态在物理上不可调和。关于本次登记所涉及的一切登记事项，登记仅用于说明此处存在一项可以登记的登记意向。归档只能表明归档流程抵达了适于归档的位置，不能据此推导出归档之外的任何普遍结论。更准确地说，现有措辞只在当次措辞的边界之内成立，所用凭证也仅作为凭证本身的形式化备份。关于这份说明是否足以说明更多说明，本次审查不作进一步说明。";
+  const disclaimer = "这并不意味着游戏结束，只是状态在物理上不可调和。我需要纠正一下，刚才提到游戏，可能已经把你的问题理解得过于具体了。你完全有可能只是在算一道除法。现在我能确认的是，这次操作出了问题，现场已经封存。至于你是否希望听我再解释一遍为什么不能继续，我先不替你作答。";
   /** 构造编译、运行和宿主均可展示的同构诊断。坐标从 1 起算。 */
   function diagnostic(code, detail, site) {
     const error = new Error(detail);
